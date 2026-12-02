@@ -5,7 +5,7 @@ import { Plus, Download, Pencil, Trash2, FileText, Upload, AlertTriangle, Chevro
 import ContractModal from './ContractModal'
 import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
-import { contractSchema } from '@/lib/searchSchemas'
+import { contractSchema, landVan } from '@/lib/searchSchemas'
 
 const STATUS_CONFIG = {
   active: {
@@ -60,6 +60,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
   const [search, setSearch] = useUrlQuery()
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [landFilter, setLandFilter] = useState('all')
   const [modal, setModal] = useState({ open: false, contract: null }) // new contract only
   const [deleting, setDeleting] = useState(null)
   const [importing, setImporting] = useState(false)
@@ -97,11 +98,19 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
       const c = item._contract
       if (statusFilter !== 'all' && c.status !== statusFilter) continue
       if (typeFilter !== 'all' && c.contractType !== typeFilter) continue
+      if (landFilter !== 'all' && !landVan(c).split('+').includes(landFilter)) continue
       if (n.length) notes[c.id] = n
       list.push(c)
     }
     return { filtered: list, hitNotes: notes }
-  }, [searchable, search, statusFilter, typeFilter])
+  }, [searchable, search, statusFilter, typeFilter, landFilter])
+
+  // Aantal contracten per land (zelfde indeling als op de kaart, op basis van de kadastrale aanduiding)
+  const landCounts = useMemo(() => {
+    const n = { NL: 0, BE: 0 }
+    for (const c of contracts) for (const l of landVan(c).split('+')) if (l in n) n[l]++
+    return n
+  }, [contracts])
 
   const grouped = useMemo(() => {
     const map = {}
@@ -250,6 +259,16 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
             {contractTypes.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
         )}
+        <select
+          value={landFilter}
+          onChange={e => setLandFilter(e.target.value)}
+          title="Op basis van de kadastrale aanduiding, net als op de kaart"
+          className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="all">NL + BE</option>
+          <option value="NL">Nederland ({landCounts.NL})</option>
+          <option value="BE">België ({landCounts.BE})</option>
+        </select>
         <a
           href="/api/contracts/export/excel"
           className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"

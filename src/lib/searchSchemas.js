@@ -9,8 +9,9 @@ const jaarVan = (d) => (d ? Number(String(d).slice(0, 4)) : null)
 const tussen = (y, start, end) => (start == null || y >= start) && (end == null || y <= end)
 const STATUS_NL = { active: 'actief', expired: 'verlopen', draft: 'concept' }
 
+// Land(en) van een contract uit de kadastrale aanduiding: 'NL', 'BE', 'BE+NL' of '' (geen percelen herkend)
 const landCache = new WeakMap()
-function landVan(c) {
+export function landVan(c) {
   if (c.land !== undefined) return c.land ?? ''
   if (!landCache.has(c)) landCache.set(c, [...new Set(parseKadastrale(c.kadastrale).map((p) => p.land))].sort().join('+'))
   return landCache.get(c)
