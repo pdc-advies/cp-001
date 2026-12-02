@@ -81,6 +81,8 @@ export async function GET() {
           wozWaarde: c.wozWaarde,
           ozbTarief: c.ozbTarief,
           manager: c.manager,
+          vervolgStatus: c.vervolgStatus,
+          gereserveerdVoor: c.gereserveerdVoor,
           m2: c.m2,
           kadasterM2,
           jaarprijs: annualPrice(c),

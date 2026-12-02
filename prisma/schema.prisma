@@ -35,6 +35,9 @@ model Contract {
   invoiceRef       String?   @map("invoice_ref")
   fixedPrice       Boolean   @default(false) @map("fixed_price")
   status           String    @default("draft")
+  // Na afloop van het contract: wat er met het gebied kan (zie src/lib/gebiedStatus.js). Leeg = beschikbaar.
+  vervolgStatus    String?   @map("vervolg_status")
+  gereserveerdVoor String?   @map("gereserveerd_voor")
   notes          String?
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")

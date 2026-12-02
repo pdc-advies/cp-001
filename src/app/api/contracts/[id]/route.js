@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { VERVOLG_OPTIES } from '@/lib/gebiedStatus'
 
 export async function PUT(request, { params }) {
   try {
@@ -34,6 +35,9 @@ export async function PUT(request, { params }) {
         invoiceRef: body.invoiceRef ?? null,
         fixedPrice: body.fixedPrice ?? false,
         status: body.status || 'draft',
+        // Alleen als meegestuurd (undefined laat Prisma ongemoeid)
+        vervolgStatus: 'vervolgStatus' in body ? vervolg(body.vervolgStatus) : undefined,
+        gereserveerdVoor: 'gereserveerdVoor' in body ? tekst(body.gereserveerdVoor) : undefined,
         notes: body.notes ?? null,
         kadastraalInkomen: num(body.kadastraalInkomen),
         ovGemeente: body.ovGemeente || null,
@@ -54,6 +58,8 @@ export async function PUT(request, { params }) {
 }
 
 const num = (v) => (v === '' || v == null ? null : Number(v))
+const vervolg = (v) => (v in VERVOLG_OPTIES ? v : null)
+const tekst = (v) => (v == null ? null : String(v).trim() || null)
 
 // Gedeeltelijke update vanuit de kaart en facturatie: alleen deze velden, de rest blijft ongemoeid
 const PATCH_FIELDS = {
@@ -76,6 +82,8 @@ const PATCH_FIELDS = {
   ovOpcentiemenProvincie: num,
   wozWaarde: num,
   ozbTarief: num,
+  vervolgStatus: vervolg,
+  gereserveerdVoor: tekst,
 }
 
 export async function PATCH(request, { params }) {

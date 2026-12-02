@@ -8,7 +8,7 @@ import { Download, MapPin, CircleAlert, CircleDashed, X, Loader2, Pencil, Save, 
 import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
 import { contractSchema } from '@/lib/searchSchemas'
-import { STATUS_CONFIG } from '@/lib/esriContracts'
+import { KAART_STATUS, VERVOLG_OPTIES, isVerlopen, kaartStatus } from '@/lib/gebiedStatus'
 import { TEAMS } from '@/lib/teams'
 import ContractNotes from './ContractNotes'
 
@@ -31,8 +31,9 @@ const fmtNum = (v) => (v == null ? '—' : nf0.format(v))
 const fmtEur = (v) => (v == null ? '—' : eur.format(v))
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—')
 
-function StatusBadge({ status }) {
-  const config = STATUS_CONFIG[status] || STATUS_CONFIG.draft
+// Status zoals op de kaart: verlopen contracten als beschikbaar (oranje) of gereserveerd (rood)
+function StatusBadge({ p }) {
+  const config = KAART_STATUS[kaartStatus(p)]
   return (
     <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${config.badge}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${config.dot}`} />
@@ -152,6 +153,74 @@ function EditForm({ p, onCancel, onSaved, onFullForm }) {
   )
 }
 
+// Wat er met het gebied kan na afloop van het contract: direct opslaan vanuit de kaart
+function GebiedOptie({ p, onSaved }) {
+  const [voor, setVoor] = useState(p.gereserveerdVoor ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const huidig = p.vervolgStatus === 'gereserveerd' ? 'gereserveerd' : 'beschikbaar'
+
+  const save = async (data) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/contracts/${p.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+      if (!res.ok) throw new Error((await res.json()).error || 'Opslaan mislukt')
+      await onSaved()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mb-2 p-2 rounded-lg border border-gray-200 bg-gray-50 space-y-1.5">
+      <p className="text-[11px] font-medium text-gray-500">
+        Gebied na afloop{p.status === 'active' && ' (einddatum is voorbij, status staat nog op actief)'}
+      </p>
+      <div className="grid grid-cols-2 gap-1.5">
+        {Object.entries(VERVOLG_OPTIES).map(([key, o]) => {
+          const cfg = KAART_STATUS[key]
+          const actief = huidig === key
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={busy || actief}
+              onClick={() => save({ vervolgStatus: key, ...(key === 'beschikbaar' && { gereserveerdVoor: null }) })}
+              title={o.uitleg}
+              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium ring-1 ring-inset ${actief ? cfg.badge : 'bg-white text-gray-600 ring-gray-200 hover:bg-gray-100'}`}
+            >
+              <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: cfg.color }} />
+              {o.label}
+            </button>
+          )
+        })}
+      </div>
+      {huidig === 'gereserveerd' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            save({ gereserveerdVoor: voor })
+          }}
+          className="flex gap-1.5"
+        >
+          <input value={voor} onChange={(e) => setVoor(e.target.value)} placeholder="Gereserveerd voor (partij, kenmerk…)" className={inputClass} />
+          <button type="submit" disabled={busy || voor === (p.gereserveerdVoor ?? '')} className="px-2 py-1 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50">
+            Opslaan
+          </button>
+        </form>
+      )}
+      {error && <p className="text-xs text-red-700">{error}</p>}
+    </div>
+  )
+}
+
 function Detail({ p, demo, editing, onClose, onEdit, onCancelEdit, onSaved, onFullForm, onNotesChange }) {
   const diff = p.kadasterM2 && p.m2 ? Math.round((p.m2 / p.kadasterM2) * 1000) / 10 : null
   return (
@@ -160,7 +229,7 @@ function Detail({ p, demo, editing, onClose, onEdit, onCancelEdit, onSaved, onFu
         <div>
           <div className="flex items-center gap-2">
             <span className="font-semibold text-gray-900">{p.contractNumber}</span>
-            <StatusBadge status={p.status} />
+            <StatusBadge p={p} />
           </div>
           <p className="text-gray-500 text-xs mt-0.5">{p.customerName} · {p.contractType || '—'}</p>
         </div>
@@ -183,6 +252,7 @@ function Detail({ p, demo, editing, onClose, onEdit, onCancelEdit, onSaved, onFu
         <EditForm key={p.id} p={p} onCancel={onCancelEdit} onSaved={onSaved} onFullForm={onFullForm} />
       ) : (
       <>
+        {isVerlopen(p) && <GebiedOptie key={p.id} p={p} onSaved={onNotesChange} />}
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
           <dt className="text-gray-500">Looptijd</dt><dd className="text-right">{fmtDate(p.startDate)} – {fmtDate(p.endDate)}</dd>
           <dt className="text-gray-500">Jaarprijs</dt><dd className="text-right">{fmtEur(p.jaarprijs)}</dd>
@@ -270,7 +340,8 @@ export default function ContractMapClient({ demo = false }) {
 
   const filtered = useMemo(() => {
     return features.filter(({ properties: p }) => {
-      if (statusFilter !== 'all' && p.status !== statusFilter) return false
+      if (statusFilter === 'verlopen' && !isVerlopen(p)) return false
+      if (statusFilter !== 'all' && statusFilter !== 'verlopen' && kaartStatus(p) !== statusFilter) return false
       if (landFilter !== 'all' && !(p.land || '').includes(landFilter)) return false
       if (matchFilter === 'kaart' && !['volledig', 'deels'].includes(p.match)) return false
       if (matchFilter === 'niet' && ['volledig', 'deels'].includes(p.match)) return false
@@ -352,7 +423,9 @@ export default function ContractMapClient({ demo = false }) {
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="flex-1 px-2 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700">
               <option value="all">Alle statussen</option>
               <option value="active">Actief</option>
-              <option value="expired">Verlopen</option>
+              <option value="verlopen">Verlopen (alle)</option>
+              <option value="beschikbaar">Verlopen · beschikbaar</option>
+              <option value="gereserveerd">Verlopen · gereserveerd</option>
               <option value="draft">Concept</option>
             </select>
             <select value={landFilter} onChange={(e) => setLandFilter(e.target.value)} className="px-2 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700">
@@ -407,7 +480,7 @@ export default function ContractMapClient({ demo = false }) {
                       {p.openActies.length}
                     </span>
                   )}
-                  <span className="ml-auto"><StatusBadge status={p.status} /></span>
+                  <span className="ml-auto"><StatusBadge p={p} /></span>
                 </div>
                 <div className="pl-5.5 flex justify-between gap-2 text-xs text-gray-500">
                   <span className="truncate">{p.customerName}</span>
