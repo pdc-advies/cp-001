@@ -85,6 +85,25 @@ export const statusRenderer = {
   })),
 }
 
+// Uitgezoomd zijn kleine gebieden een paar pixels groot en lijkt de halfdoorzichtige kleur grijs;
+// daarom op overzichtsniveau per contract een stip in de volle kleur
+export const OVERZICHT_SCHAAL = 60000 // stippen zichtbaar vanaf 1:60.000 en verder uitgezoomd
+
+export const pointRenderer = {
+  type: 'unique-value',
+  field: 'kaart_status',
+  defaultSymbol: { type: 'simple-marker', size: 9, color: '#3b82f6', outline: { color: 'white', width: 1 } },
+  uniqueValueInfos: Object.entries(KAART_STATUS).map(([value, cfg]) => ({
+    value,
+    label: cfg.label,
+    symbol: { type: 'simple-marker', style: 'circle', size: 9, color: cfg.color, outline: { color: 'white', width: 1 } },
+  })),
+}
+
+// Zelfde contracten als punt (zwaartepunt van het gebied)
+export const toPointGraphics = (polygonGraphics) =>
+  polygonGraphics.map((g) => new Graphic({ geometry: g.geometry.centroid, attributes: { ...g.attributes } }))
+
 export const contractLabels = [
   {
     labelExpressionInfo: { expression: '$feature.contract_nr' },
