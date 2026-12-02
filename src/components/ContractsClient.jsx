@@ -6,6 +6,7 @@ import ContractModal from './ContractModal'
 import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
 import { contractSchema, landVan } from '@/lib/searchSchemas'
+import { annualPrice } from '@/lib/invoicing'
 
 const STATUS_CONFIG = {
   active: {
@@ -198,9 +199,23 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
     }
   }
 
-  const activeContracts = contracts.filter(c => c.status === 'active')
-  const totalValue = activeContracts.reduce((sum, c) => sum + (c.contractValue || 0), 0)
-  const draftCount = contracts.filter(c => c.status === 'draft').length
+  // Kengetallen volgen het landfilter; waarde = jaarprijs (m² × prijs of vaste contractwaarde), net als de kolom Jaarprijs
+  const inLand = c => landFilter === 'all' || landVan(c).split('+').includes(landFilter)
+  const activeContracts = contracts.filter(c => c.status === 'active' && inLand(c))
+  const totalValue = activeContracts.reduce((sum, c) => sum + (annualPrice(c) || 0), 0)
+  const draftCount = contracts.filter(c => c.status === 'draft' && inLand(c)).length
+  const landLabel = { all: '', NL: ' · Nederland', BE: ' · België' }[landFilter]
+  const split = useMemo(() => {
+    const s = { NL: 0, BE: 0, geen: 0 }
+    for (const c of contracts) {
+      if (c.status !== 'active') continue
+      const landen = landVan(c).split('+').filter(Boolean)
+      if (!landen.length) s.geen += annualPrice(c) || 0
+      for (const l of landen) if (l in s) s[l] += annualPrice(c) || 0
+    }
+    return s
+  }, [contracts])
+  const mln = v => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', notation: 'compact', maximumFractionDigits: 1 }).format(v)
 
   return (
     <div>
@@ -217,15 +232,28 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 px-5 py-4">
-          <p className="text-sm text-gray-500">Actieve contracten</p>
+          <p className="text-sm text-gray-500">Actieve contracten{landLabel}</p>
           <p className="text-3xl font-bold text-gray-900 mt-1">{activeContracts.length}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 px-5 py-4">
-          <p className="text-sm text-gray-500">Totale waarde (actief)</p>
+          <p className="text-sm text-gray-500">Jaarwaarde actieve contracten{landLabel}</p>
           <p className="text-3xl font-bold text-gray-900 mt-1">{formatCurrency(totalValue)}</p>
+          {landFilter === 'all' ? (
+            <p className="mt-1 text-xs text-gray-500">
+              <button type="button" onClick={() => setLandFilter('NL')} className="hover:text-blue-700 hover:underline">NL {mln(split.NL)}</button>
+              {' · '}
+              <button type="button" onClick={() => setLandFilter('BE')} className="hover:text-blue-700 hover:underline">BE {mln(split.BE)}</button>
+              {split.geen > 0 && <span title="Contracten zonder herkenbare kadastrale aanduiding"> · zonder kadaster {mln(split.geen)}</span>}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-gray-500">
+              {totalValue > 0 && `${Math.round((totalValue / (split.NL + split.BE + split.geen || 1)) * 100)}% van het totaal · `}
+              <button type="button" onClick={() => setLandFilter('all')} className="text-blue-600 hover:underline">toon NL + BE</button>
+            </p>
+          )}
         </div>
         <div className="bg-white rounded-xl border border-gray-200 px-5 py-4">
-          <p className="text-sm text-gray-500">Concepten</p>
+          <p className="text-sm text-gray-500">Concepten{landLabel}</p>
           <p className="text-3xl font-bold text-gray-900 mt-1">{draftCount}</p>
         </div>
       </div>
