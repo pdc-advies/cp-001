@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Save, Map as MapIcon, FileText } from 'lucide-react'
 import ContractNotes from './ContractNotes'
 import BtwCodeSelect from './BtwCodeSelect'
+import ContractCustomer from './ContractCustomer'
 import ContractBilling from './ContractBilling'
 import { parseKadastrale } from '@/lib/kadastrale'
 import opcentiemen from '@/lib/opcentiemen.json'
@@ -76,6 +77,7 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [notesVersion, setNotesVersion] = useState(0)
 
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
   const setCheck = f => e => setForm(p => ({ ...p, [f]: e.target.checked }))
@@ -223,27 +225,17 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
 
         {/* Klant */}
         <Section title="Klant">
+          {/* Klant wijzigen gaat direct (met reden en notitie), los van Opslaan */}
+          <ContractCustomer
+            contract={contract}
+            debiteurnummer={form.debiteurnummer}
+            customers={customers}
+            onChanged={nieuw => {
+              setForm(p => ({ ...p, debiteurnummer: nieuw.debiteurnummer }))
+              setNotesVersion(v => v + 1)
+            }}
+          />
           <div className="grid grid-cols-3 gap-4">
-            <div>
-              <Field label="Debiteurnummer">
-                <input
-                  type="text"
-                  value={form.debiteurnummer}
-                  onChange={set('debiteurnummer')}
-                  list="customer-list"
-                  placeholder="800310"
-                  className={inputClass}
-                />
-                <datalist id="customer-list">
-                  {customers.map(c => (
-                    <option key={c.id} value={c.debiteurnummer}>{c.name}</option>
-                  ))}
-                </datalist>
-              </Field>
-              {matchedCustomer && (
-                <p className="mt-1 text-xs text-green-700 font-medium">{matchedCustomer.name}</p>
-              )}
-            </div>
             <Field label="Kostenplaats">
               <input type="text" value={form.kostenplaats} onChange={set('kostenplaats')} className={inputClass} />
             </Field>
@@ -256,10 +248,10 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
                 <option>Ad Hoc</option>
               </select>
             </Field>
+            <Field label="Manager">
+              <input type="text" value={form.manager} onChange={set('manager')} className={inputClass} />
+            </Field>
           </div>
-          <Field label="Manager">
-            <input type="text" value={form.manager} onChange={set('manager')} className={`${inputClass} max-w-xs`} />
-          </Field>
         </Section>
 
         {/* Locatie */}
@@ -425,7 +417,7 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
         {/* Notities */}
         <Section title="Notities">
           <p className="text-xs text-gray-400 -mt-2">Een notitie wordt direct opgeslagen, met datum, tijd en je inlognaam.</p>
-          <ContractNotes contractId={contract.id} />
+          <ContractNotes key={notesVersion} contractId={contract.id} />
           {contract.notes && (
             <Field label="Eerdere notitie (zonder datum)">
               <textarea rows={3} value={form.notes} onChange={set('notes')} className={`${inputClass} resize-none`} />

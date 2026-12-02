@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
 import BtwCodeSelect from './BtwCodeSelect'
+import CustomerPicker from './CustomerPicker'
 
 const EMPTY_FORM = {
   contractNumber: '',
@@ -47,11 +48,13 @@ function Field({ label, required, children }) {
 
 const inputClass = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 
-export default function ContractModal({ contract, onClose, onSave }) {
+export default function ContractModal({ contract, customers = [], onClose, onSave }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [btwCodes, setBtwCodes] = useState([])
+  const [kiesKlant, setKiesKlant] = useState(false)
+  const gekozenKlant = customers.find(c => c.debiteurnummer === form.debiteurnummer)
 
   useEffect(() => {
     fetch('/api/btw-codes').then(r => (r.ok ? r.json() : [])).then(setBtwCodes).catch(() => {})
@@ -132,7 +135,9 @@ export default function ContractModal({ contract, onClose, onSave }) {
         grootboekOud: form.grootboekOud || null,
         btwCode: form.btwCode || null,
         invoiceRef: form.invoiceRef || null,
-        notes: form.notes || null
+        notes: form.notes || null,
+        // Zonder klant staat het contractnummer in customerName (zoals bij de geïmporteerde contracten)
+        customerName: gekozenKlant?.name ?? (form.customerName || form.contractNumber),
       }
       const url = contract ? `/api/contracts/${contract.id}` : '/api/contracts'
       const res = await fetch(url, {
@@ -185,17 +190,28 @@ export default function ContractModal({ contract, onClose, onSave }) {
               className={inputClass}
             />
           </Field>
-          <Field label="Klantnaam" required>
-            <input
-              type="text"
-              required
-              value={form.customerName}
-              onChange={set('customerName')}
-              placeholder="Naam klant"
-              className={inputClass}
-            />
+          <Field label="Klant">
+            <button
+              type="button"
+              onClick={() => setKiesKlant(k => !k)}
+              className={`${inputClass} text-left truncate ${gekozenKlant ? 'text-gray-900' : 'text-gray-400'}`}
+            >
+              {gekozenKlant ? `${gekozenKlant.debiteurnummer} · ${gekozenKlant.name}` : form.debiteurnummer || 'Kies een klant (optioneel)'}
+            </button>
           </Field>
         </div>
+
+        {kiesKlant && (
+          <CustomerPicker
+            customers={customers}
+            value={form.debiteurnummer}
+            autoFocus
+            onChange={c => {
+              setForm(p => ({ ...p, debiteurnummer: c.debiteurnummer, customerName: c.name }))
+              setKiesKlant(false)
+            }}
+          />
+        )}
 
         <div className="grid grid-cols-3 gap-4">
           <Field label="Kostenplaats">
@@ -216,9 +232,6 @@ export default function ContractModal({ contract, onClose, onSave }) {
         </div>
 
         <div className="grid grid-cols-3 gap-4">
-          <Field label="Debiteurnummer">
-            <input type="text" value={form.debiteurnummer} onChange={set('debiteurnummer')} placeholder="800310" className={inputClass} />
-          </Field>
           <Field label="Kadastrale notatie">
             <input type="text" value={form.kadastrale} onChange={set('kadastrale')} placeholder="SvG M 1790" className={inputClass} />
           </Field>
