@@ -7,7 +7,8 @@ import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js'
 import WMSLayer from '@arcgis/core/layers/WMSLayer.js'
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js'
 import '@arcgis/core/assets/esri/themes/light/main.css'
-import { EDIT_ACTION_ID, STATUS_CONFIG, contractFields, contractLabels, contractPopup, statusRenderer, toGraphics } from '@/lib/esriContracts'
+import { KAART_STATUS } from '@/lib/gebiedStatus'
+import { EDIT_ACTION_ID, contractFields, contractLabels, contractPopup, statusRenderer, toGraphics } from '@/lib/esriContracts'
 
 const CADASTRAL_WMS = 'https://service.pdok.nl/kadaster/kadastralekaart/wms/v5_0'
 // Digitale Vlaanderen, Actueel Digitaal Percelenplan. De federale CadGIS-dienst (minfin.fgov.be) is niet meer bereikbaar.
@@ -93,6 +94,8 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
       geometryType: 'polygon',
       spatialReference: { wkid: 4326 },
       renderer: statusRenderer,
+      // Actieve contracten bovenop: een perceel dat (deels) nog verhuurd is, is niet vrij
+      orderBy: [{ field: 'volgorde', order: 'descending' }],
       labelingInfo: contractLabels,
       popupTemplate: contractPopup,
     })
@@ -151,7 +154,7 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
       <div className="absolute bottom-6 left-3 bg-white/95 rounded-lg border border-gray-200 shadow-sm px-3 py-2 text-xs space-y-1.5">
-        {Object.values(STATUS_CONFIG).map((s) => (
+        {Object.values(KAART_STATUS).map((s) => (
           <div key={s.label} className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-sm border-2" style={{ borderColor: s.color, backgroundColor: `${s.color}73` }} />
             <span className="text-gray-700">{s.label}</span>

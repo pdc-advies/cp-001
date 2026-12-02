@@ -6,6 +6,7 @@ import { ArrowLeft, Save, Map as MapIcon, FileText } from 'lucide-react'
 import ContractNotes from './ContractNotes'
 import BtwCodeSelect from './BtwCodeSelect'
 import ContractCustomer from './ContractCustomer'
+import { VERVOLG_OPTIES, isVerlopen } from '@/lib/gebiedStatus'
 import ContractBilling from './ContractBilling'
 import { parseKadastrale } from '@/lib/kadastrale'
 import opcentiemen from '@/lib/opcentiemen.json'
@@ -73,6 +74,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
     ovOpcentiemenProvincie: contract.ovOpcentiemenProvincie ?? '',
     wozWaarde: contract.wozWaarde ?? '',
     ozbTarief: contract.ozbTarief ?? '',
+    vervolgStatus: contract.vervolgStatus ?? '',
+    gereserveerdVoor: contract.gereserveerdVoor ?? '',
   })
 
   const [saving, setSaving] = useState(false)
@@ -131,6 +134,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
         btwCode: form.btwCode || null,
         invoiceRef: form.invoiceRef || null,
         notes: form.notes || null,
+        vervolgStatus: form.vervolgStatus || null,
+        gereserveerdVoor: form.vervolgStatus === 'gereserveerd' ? form.gereserveerdVoor || null : null,
         customerName: matchedCustomer?.name ?? form.debiteurnummer ?? contract.customerName,
       }
       const res = await fetch(`/api/contracts/${contract.id}`, {
@@ -221,6 +226,33 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
               </select>
             </Field>
           </div>
+          {isVerlopen(form) && (
+            <div className="grid grid-cols-3 gap-4 items-start">
+              <Field label="Gebied na afloop (kleur op de kaart)">
+                <select
+                  value={form.vervolgStatus === 'gereserveerd' ? 'gereserveerd' : 'beschikbaar'}
+                  onChange={set('vervolgStatus')}
+                  className={inputClass}
+                >
+                  {Object.entries(VERVOLG_OPTIES).map(([key, o]) => (
+                    <option key={key} value={key}>{o.label} ({key === 'gereserveerd' ? 'rood' : 'oranje'}): {o.uitleg.toLowerCase()}</option>
+                  ))}
+                </select>
+              </Field>
+              {form.vervolgStatus === 'gereserveerd' && (
+                <div className="col-span-2">
+                  <Field label="Gereserveerd voor">
+                    <input type="text" value={form.gereserveerdVoor} onChange={set('gereserveerdVoor')} placeholder="Partij, kenmerk of toelichting" className={inputClass} />
+                  </Field>
+                </div>
+              )}
+              {form.status === 'active' && (
+                <p className="col-span-3 text-xs text-amber-700">
+                  De einddatum is voorbij maar de status staat nog op Actief; op de kaart telt dit contract als verlopen.
+                </p>
+              )}
+            </div>
+          )}
         </Section>
 
         {/* Klant */}

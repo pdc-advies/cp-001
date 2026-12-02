@@ -1,5 +1,6 @@
 import Graphic from '@arcgis/core/Graphic.js'
 import Polygon from '@arcgis/core/geometry/Polygon.js'
+import { KAART_STATUS, kaartStatus } from '@/lib/gebiedStatus'
 
 export const STATUS_CONFIG = {
   active: { label: 'Actief', color: '#22c55e', dot: 'bg-green-500', badge: 'bg-green-50 text-green-700 ring-green-600/20' },
@@ -16,6 +17,10 @@ export const contractFields = [
   { name: 'contract_type', alias: 'Type', type: 'string' },
   { name: 'status', alias: 'Statuscode', type: 'string' },
   { name: 'status_label', alias: 'Status', type: 'string' },
+  { name: 'kaart_status', alias: 'Kaartstatus', type: 'string' },
+  { name: 'gebied', alias: 'Gebied', type: 'string' },
+  { name: 'gereserveerd_voor', alias: 'Gereserveerd voor', type: 'string' },
+  { name: 'volgorde', alias: 'Tekenvolgorde', type: 'integer' },
   { name: 'land', alias: 'Land', type: 'string' },
   { name: 'kadastrale', alias: 'Kadastrale aanduiding', type: 'string' },
   { name: 'koppeling', alias: 'Koppeling kadaster', type: 'string' },
@@ -47,6 +52,10 @@ export function toGraphics(features) {
         contract_type: p.contractType,
         status: p.status,
         status_label: STATUS_CONFIG[p.status]?.label ?? p.status,
+        kaart_status: kaartStatus(p),
+        gebied: KAART_STATUS[kaartStatus(p)].label,
+        gereserveerd_voor: p.gereserveerdVoor ?? null,
+        volgorde: KAART_STATUS[kaartStatus(p)].volgorde,
         land: p.land,
         kadastrale: p.kadastrale,
         koppeling: MATCH_LABEL[p.match],
@@ -64,11 +73,12 @@ const rgba = (hex, a) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, a]
 }
 
+// Kleur per kaartstatus: actief groen, concept geel, verlopen oranje (beschikbaar) of rood (gereserveerd)
 export const statusRenderer = {
   type: 'unique-value',
-  field: 'status',
+  field: 'kaart_status',
   defaultSymbol: { type: 'simple-fill', color: rgba('#3b82f6', 0.35), outline: { color: '#3b82f6', width: 1.5 } },
-  uniqueValueInfos: Object.entries(STATUS_CONFIG).map(([value, cfg]) => ({
+  uniqueValueInfos: Object.entries(KAART_STATUS).map(([value, cfg]) => ({
     value,
     label: cfg.label,
     symbol: { type: 'simple-fill', color: rgba(cfg.color, 0.45), outline: { color: cfg.color, width: 1.5 } },
@@ -97,6 +107,8 @@ export const contractPopup = {
       fieldInfos: [
         field('contract_type'),
         field('status_label'),
+        field('gebied'),
+        field('gereserveerd_voor'),
         field('land'),
         field('kadastrale'),
         field('koppeling'),
