@@ -464,6 +464,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           <div className="relative w-full max-w-2xl">
             <ContractModal
               contract={modal.contract}
+              customers={customers}
               onClose={closeModal}
               onSave={handleSave}
             />
