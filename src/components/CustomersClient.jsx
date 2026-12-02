@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useMemo, useCallback } from 'react'
+import Link from 'next/link'
 import { Plus, Pencil, Trash2, Users } from 'lucide-react'
 import CustomerModal from './CustomerModal'
 import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
 import { customerSchema } from '@/lib/searchSchemas'
 
-export default function CustomersClient({ initialCustomers }) {
+export default function CustomersClient({ initialCustomers, contractCounts = {} }) {
   const [customers, setCustomers] = useState(initialCustomers)
   const [search, setSearch] = useUrlQuery()
   const [modal, setModal] = useState({ open: false, customer: null })
@@ -70,6 +71,7 @@ export default function CustomersClient({ initialCustomers }) {
               <th className="text-left px-4 py-3 font-medium text-gray-500 whitespace-nowrap">Deb.nr (nieuw)</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500 whitespace-nowrap">Deb.nr (oud)</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">Naam</th>
+              <th className="text-right px-4 py-3 font-medium text-gray-500">Contracten</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">Adres</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">Stad</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">E-mail</th>
@@ -80,7 +82,7 @@ export default function CustomersClient({ initialCustomers }) {
           <tbody className="divide-y divide-gray-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center">
+                <td colSpan={9} className="px-4 py-12 text-center">
                   <Users className="w-8 h-8 mx-auto mb-2 text-gray-300" />
                   <p className="text-gray-400 text-sm">Geen klanten gevonden</p>
                 </td>
@@ -89,7 +91,12 @@ export default function CustomersClient({ initialCustomers }) {
               <tr key={c.id} className="hover:bg-gray-50 transition-colors">
                 <td className="px-4 py-3 font-mono font-medium text-gray-800">{c.debiteurnummer}</td>
                 <td className="px-4 py-3 font-mono text-gray-400">{c.debiteurnummerOud || '—'}</td>
-                <td className="px-4 py-3 text-gray-700 font-medium">{c.name}</td>
+                <td className="px-4 py-3 font-medium">
+                  <Link href={`/customers/${c.id}`} className="text-gray-800 hover:text-blue-700 hover:underline">{c.name}</Link>
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums text-gray-600">
+                  {(contractCounts[c.debiteurnummer] || 0) + (c.debiteurnummerOud ? contractCounts[c.debiteurnummerOud] || 0 : 0)}
+                </td>
                 <td className="px-4 py-3 text-gray-500">{c.address || '—'}</td>
                 <td className="px-4 py-3 text-gray-500">{c.city || '—'}</td>
                 <td className="px-4 py-3 text-gray-500">
