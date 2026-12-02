@@ -8,7 +8,7 @@ import WMSLayer from '@arcgis/core/layers/WMSLayer.js'
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js'
 import '@arcgis/core/assets/esri/themes/light/main.css'
 import { KAART_STATUS } from '@/lib/gebiedStatus'
-import { EDIT_ACTION_ID, contractFields, contractLabels, contractPopup, statusRenderer, toGraphics } from '@/lib/esriContracts'
+import { OVERZICHT_SCHAAL, pointRenderer, toPointGraphics, EDIT_ACTION_ID, contractFields, contractLabels, contractPopup, statusRenderer, toGraphics } from '@/lib/esriContracts'
 
 const CADASTRAL_WMS = 'https://service.pdok.nl/kadaster/kadastralekaart/wms/v5_0'
 // Digitale Vlaanderen, Actueel Digitaal Percelenplan. De federale CadGIS-dienst (minfin.fgov.be) is niet meer bereikbaar.
@@ -19,6 +19,7 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
   const containerRef = useRef(null)
   const viewRef = useRef(null)
   const layerRef = useRef(null)
+  const pointsRef = useRef(null)
   const cadastreRef = useRef(null)
   const onSelectRef = useRef(onSelect)
   const onEditRef = useRef(onEdit)
@@ -59,7 +60,7 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
 
     view.on('click', async (event) => {
       const { results } = await view.hitTest(event)
-      const hit = results.find((r) => r.graphic?.layer?.id === 'contracten')
+      const hit = results.find((r) => ['contracten', 'contracten-punten'].includes(r.graphic?.layer?.id))
       onSelectRef.current(hit ? hit.graphic.attributes.ObjectID : null)
     })
 
@@ -99,8 +100,24 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
       labelingInfo: contractLabels,
       popupTemplate: contractPopup,
     })
-    view.map.add(layer)
+    // Stippen voor het overzicht (alleen ver uitgezoomd), boven de gebieden
+    const points = new FeatureLayer({
+      id: 'contracten-punten',
+      title: 'Contracten (overzicht)',
+      source: toPointGraphics(graphics),
+      objectIdField: 'ObjectID',
+      fields: contractFields,
+      geometryType: 'point',
+      spatialReference: { wkid: 4326 },
+      renderer: pointRenderer,
+      orderBy: [{ field: 'volgorde', order: 'ascending' }],
+      maxScale: OVERZICHT_SCHAAL,
+      popupTemplate: contractPopup,
+      legendEnabled: false,
+    })
+    view.map.addMany([layer, points])
     layerRef.current = layer
+    pointsRef.current = points
 
     let cancelled = false
     view
@@ -119,15 +136,19 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
       cancelled = true
       setLayerView(null)
       layerRef.current = null
-      view.map?.remove(layer)
+      pointsRef.current = null
+      view.map?.removeMany([layer, points])
       layer.destroy()
+      points.destroy()
     }
   }, [features])
 
   useEffect(() => {
     if (!layerView || !layerRef.current) return
     const ids = [...visibleIds]
-    layerRef.current.definitionExpression = ids.length ? `ObjectID IN (${ids.join(',')})` : '1=0'
+    const expr = ids.length ? `ObjectID IN (${ids.join(',')})` : '1=0'
+    layerRef.current.definitionExpression = expr
+    if (pointsRef.current) pointsRef.current.definitionExpression = expr
   }, [layerView, visibleIds])
 
   // Na een klik in de legenda: inzoomen op de gebieden die nu zichtbaar zijn
