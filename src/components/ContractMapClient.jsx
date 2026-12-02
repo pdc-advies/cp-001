@@ -338,10 +338,9 @@ export default function ContractMapClient({ demo = false }) {
     return { searchHits: ids, hitNotes: notes }
   }, [features, search])
 
-  const filtered = useMemo(() => {
+  // Alle filters behalve de status: daarop telt de legenda
+  const zonderStatus = useMemo(() => {
     return features.filter(({ properties: p }) => {
-      if (statusFilter === 'verlopen' && !isVerlopen(p)) return false
-      if (statusFilter !== 'all' && statusFilter !== 'verlopen' && kaartStatus(p) !== statusFilter) return false
       if (landFilter !== 'all' && !(p.land || '').includes(landFilter)) return false
       if (matchFilter === 'kaart' && !['volledig', 'deels'].includes(p.match)) return false
       if (matchFilter === 'niet' && ['volledig', 'deels'].includes(p.match)) return false
@@ -349,7 +348,27 @@ export default function ContractMapClient({ demo = false }) {
       if (actieFilter !== 'all' && actieFilter !== 'open' && !p.openActies.includes(actieFilter)) return false
       return searchHits.has(p.id)
     })
-  }, [features, searchHits, statusFilter, matchFilter, landFilter, actieFilter])
+  }, [features, searchHits, matchFilter, landFilter, actieFilter])
+
+  const filtered = useMemo(
+    () => zonderStatus.filter(({ properties: p }) => {
+      if (statusFilter === 'verlopen') return isVerlopen(p)
+      return statusFilter === 'all' || kaartStatus(p) === statusFilter
+    }),
+    [zonderStatus, statusFilter]
+  )
+
+  // Legenda: aantal gebieden op de kaart per kleur; klikken filtert lijst en kaart en zoomt naar die gebieden
+  const legendCounts = useMemo(() => {
+    const n = {}
+    for (const { properties: p, geometry } of zonderStatus) if (geometry) n[kaartStatus(p)] = (n[kaartStatus(p)] || 0) + 1
+    return n
+  }, [zonderStatus])
+  const [zoomRequest, setZoomRequest] = useState(0)
+  const pickLegend = useCallback((key) => {
+    setStatusFilter((prev) => (prev === key ? 'all' : key))
+    setZoomRequest((n) => n + 1)
+  }, [])
 
   const visibleIds = useMemo(() => new Set(filtered.map((f) => f.properties.id)), [filtered])
   const activeSelectedId = visibleIds.has(selectedId) ? selectedId : null
@@ -508,7 +527,15 @@ export default function ContractMapClient({ demo = false }) {
       </section>
 
       <section className="flex-1 min-w-0">
-        <ArcgisContractMap features={features} visibleIds={visibleIds} selectedId={activeSelectedId} onSelect={selectContract} onEdit={editContract} />
+        <ArcgisContractMap
+          features={features}
+          visibleIds={visibleIds}
+          selectedId={activeSelectedId}
+          onSelect={selectContract}
+          onEdit={editContract}
+          legend={{ counts: legendCounts, active: statusFilter, onPick: pickLegend }}
+          zoomRequest={zoomRequest}
+        />
       </section>
     </div>
   )

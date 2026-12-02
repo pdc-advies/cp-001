@@ -15,7 +15,7 @@ const CADASTRAL_WMS = 'https://service.pdok.nl/kadaster/kadastralekaart/wms/v5_0
 const BE_CADASTRE_WMS = 'https://geo.api.vlaanderen.be/Adpf/wms'
 
 // ArcGIS-kaart met de contracten als FeatureLayer. Alleen client-side laden (next/dynamic, ssr: false).
-export default function ArcgisContractMap({ features, visibleIds, selectedId, onSelect, onEdit }) {
+export default function ArcgisContractMap({ features, visibleIds, selectedId, onSelect, onEdit, legend, zoomRequest = 0 }) {
   const containerRef = useRef(null)
   const viewRef = useRef(null)
   const layerRef = useRef(null)
@@ -130,6 +130,18 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
     layerRef.current.definitionExpression = ids.length ? `ObjectID IN (${ids.join(',')})` : '1=0'
   }, [layerView, visibleIds])
 
+  // Na een klik in de legenda: inzoomen op de gebieden die nu zichtbaar zijn
+  const visibleRef = useRef(visibleIds)
+  visibleRef.current = visibleIds
+  useEffect(() => {
+    if (!zoomRequest || !layerRef.current || !viewRef.current) return
+    const t = setTimeout(() => {
+      const shown = layerRef.current?.source?.filter((g) => visibleRef.current.has(g.attributes.ObjectID)).toArray() ?? []
+      if (shown.length) viewRef.current?.goTo(shown, { duration: 700 }).catch(() => {})
+    }, 50)
+    return () => clearTimeout(t)
+  }, [zoomRequest])
+
   useEffect(() => {
     if (!layerView) return
     if (selectedId == null) {
@@ -154,12 +166,30 @@ export default function ArcgisContractMap({ features, visibleIds, selectedId, on
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
       <div className="absolute bottom-6 left-3 bg-white/95 rounded-lg border border-gray-200 shadow-sm px-3 py-2 text-xs space-y-1.5">
-        {Object.values(KAART_STATUS).map((s) => (
-          <div key={s.label} className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-sm border-2" style={{ borderColor: s.color, backgroundColor: `${s.color}73` }} />
-            <span className="text-gray-700">{s.label}</span>
-          </div>
-        ))}
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Legenda · klik om te filteren</p>
+        {Object.entries(KAART_STATUS).map(([key, s]) => {
+          const actief = legend?.active === key || (legend?.active === 'verlopen' && (key === 'beschikbaar' || key === 'gereserveerd'))
+          const gedimd = legend && legend.active !== 'all' && !actief
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => legend?.onPick(key)}
+              disabled={!legend}
+              title={actief ? 'Klik om weer alles te tonen' : `Toon alleen: ${s.label.toLowerCase()}`}
+              className={`w-full flex items-center gap-2 px-1.5 py-0.5 -mx-1.5 rounded text-left ${actief ? 'bg-gray-100 ring-1 ring-gray-300' : 'hover:bg-gray-50'} ${gedimd ? 'opacity-45' : ''}`}
+            >
+              <span className="w-3 h-3 rounded-sm border-2 shrink-0" style={{ borderColor: s.color, backgroundColor: `${s.color}73` }} />
+              <span className="text-gray-700 flex-1">{s.label}</span>
+              {legend && <span className="tabular-nums text-gray-400">{legend.counts[key] ?? 0}</span>}
+            </button>
+          )
+        })}
+        {legend && legend.active !== 'all' && (
+          <button type="button" onClick={() => legend.onPick(legend.active)} className="text-blue-600 hover:underline">
+            Alles tonen
+          </button>
+        )}
         <label className="flex items-center gap-2 pt-1.5 border-t border-gray-100 cursor-pointer">
           <input type="checkbox" checked={showCadastre} onChange={(e) => setShowCadastre(e.target.checked)} />
           <span className="text-gray-700">Kadastrale kaart <span className="text-gray-400">(vanaf 1:6.000)</span></span>
