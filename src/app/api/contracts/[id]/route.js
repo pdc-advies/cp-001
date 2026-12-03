@@ -35,6 +35,7 @@ export async function PUT(request, { params }) {
         invoiceRef: body.invoiceRef ?? null,
         fixedPrice: body.fixedPrice ?? false,
         status: body.status || 'draft',
+        indexatie: 'indexatie' in body ? Boolean(body.indexatie) : undefined,
         // Alleen als meegestuurd (undefined laat Prisma ongemoeid)
         vervolgStatus: 'vervolgStatus' in body ? vervolg(body.vervolgStatus) : undefined,
         gereserveerdVoor: 'gereserveerdVoor' in body ? tekst(body.gereserveerdVoor) : undefined,
@@ -73,6 +74,7 @@ const PATCH_FIELDS = {
   pricePerM2: num,
   contractValue: num,
   fixedPrice: Boolean,
+  indexatie: Boolean,
   invoiceFrequency: (v) => v || null,
   btwCode: (v) => v || null,
   kadastraalInkomen: num,

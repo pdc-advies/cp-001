@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react'
 import { prisma } from '@/lib/prisma'
 import { isDemo } from '@/lib/demo'
 import { AFZENDER, BELASTINGEN } from '@/lib/invoicing'
+import { fmtIndex } from '@/lib/indexatie'
 import { StatusBadge, eur, fmtDate } from '@/components/InvoiceStatus'
 import MessageList from '@/components/MessageList'
 import PrintButton from '@/components/PrintButton'
@@ -22,7 +23,12 @@ export default async function InvoicePage({ params }) {
     prisma.interfaceMessage.findMany({ where: { invoiceId: id }, orderBy: { id: 'asc' } }),
     invoice.creditOfId ? prisma.invoice.findFirst({ where: { id: invoice.creditOfId } }) : null,
   ])
-  const credit = Boolean(invoice.creditOfId)
+  const gecorrigeerd = invoice.correctie?.originelen?.length
+    ? await prisma.invoice.findMany({ where: { id: { in: invoice.correctie.originelen } }, select: { id: true, unit4Number: true, periodLabel: true } })
+    : []
+  const correctie = invoice.type === 'correctie'
+  const credit = Boolean(invoice.creditOfId) || (correctie && invoice.total < 0)
+  const titel = correctie ? (credit ? 'Creditnota' : 'Factuur (nabetaling)') : credit ? 'Creditfactuur' : 'Factuur'
   const concept = invoice.status === 'aangemaakt' || invoice.status === 'verzonden'
 
   return (
@@ -32,7 +38,7 @@ export default async function InvoicePage({ params }) {
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">{credit ? 'Creditfactuur' : 'Factuur'} {invoice.unit4Number ?? `CP001-${invoice.id}`}</h1>
+          <h1 className="text-xl font-semibold text-gray-900">{titel} {invoice.unit4Number ?? `CP001-${invoice.id}`}</h1>
           <p className="text-sm text-gray-500">{invoice.contractNumber} · {invoice.periodLabel}</p>
         </div>
         <span className="ml-auto flex items-center gap-3">
@@ -61,7 +67,7 @@ export default async function InvoicePage({ params }) {
           </div>
         </div>
 
-        <h2 className="mt-10 text-2xl font-semibold text-gray-900">{credit ? 'Creditfactuur' : 'Factuur'}</h2>
+        <h2 className="mt-10 text-2xl font-semibold text-gray-900">{titel}</h2>
         <dl className="mt-4 grid grid-cols-[max-content_1fr_max-content_1fr] gap-x-6 gap-y-1 text-xs">
           <dt className="text-gray-500">Factuurnummer</dt><dd>{invoice.unit4Number ?? '—'}</dd>
           <dt className="text-gray-500">Debiteurnummer</dt><dd>{invoice.debiteurnummer ?? '—'}</dd>
@@ -75,6 +81,20 @@ export default async function InvoicePage({ params }) {
               <dt className="text-gray-500">Aanslag</dt>
               <dd className="col-span-3">
                 {BELASTINGEN[invoice.taxType]?.label} aanslagjaar {invoice.taxYear}, ontvangen {fmtDate(invoice.taxReceivedAt)}{invoice.taxReference && `, nummer ${invoice.taxReference}`}
+              </dd>
+            </>
+          )}
+          {correctie && (
+            <>
+              <dt className="text-gray-500">Corrigeert</dt>
+              <dd className="col-span-3">
+                {gecorrigeerd.map((g) => `${g.unit4Number ?? `CP001-${g.id}`} (${g.periodLabel})`).join(', ')}
+                {invoice.correctie.index && (
+                  <span className="block text-gray-500">
+                    Reden: {invoice.correctie.index.reeks} {invoice.correctie.index.peiljaar} is vastgesteld op {fmtIndex(invoice.correctie.index.nieuw)}
+                    {invoice.correctie.index.oud != null && <> (gefactureerd met {fmtIndex(invoice.correctie.index.oud)}{invoice.correctie.index.oudStatus === 'voorlopig' && ', voorlopig'})</>}
+                  </span>
+                )}
               </dd>
             </>
           )}
@@ -109,7 +129,7 @@ export default async function InvoicePage({ params }) {
 
         <p className="mt-10 text-xs text-gray-600">
           {credit
-            ? 'Dit bedrag wordt verrekend met de oorspronkelijke factuur.'
+            ? correctie ? 'Dit bedrag wordt verrekend met de genoemde facturen.' : 'Dit bedrag wordt verrekend met de oorspronkelijke factuur.'
             : `Wij verzoeken u ${eur(invoice.total)} vóór ${fmtDate(invoice.dueDate)} over te maken op ${AFZENDER.iban}, onder vermelding van het factuurnummer.`}
         </p>
         {invoice.status === 'betaald' && <p className="mt-2 text-xs text-green-700 print:hidden">Betaald op {fmtDate(invoice.paidAt)} (gemeld door Unit4).</p>}

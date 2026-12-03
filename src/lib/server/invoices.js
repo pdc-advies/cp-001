@@ -3,6 +3,9 @@ import { prisma } from '@/lib/prisma'
 import { BELASTINGEN, BETAALTERMIJN_DAGEN, FREQUENTIES, buildInvoice, buildTaxInvoice, creditLines, periodsFor } from '@/lib/invoicing'
 import { ENDPOINTS, RICHTING, externalId, logMessage } from '@/lib/server/messages'
 import { receiveSalesInvoice } from '@/lib/server/unit4'
+import { indexKaart } from '@/lib/indexatie'
+
+const indexen = async () => indexKaart(await prisma.indexCijfer.findMany())
 
 // Factuurlogica van CP-001: concepten maken (per periode of per ontvangen aanslag) en versturen naar Unit4.
 
@@ -48,7 +51,7 @@ export async function createContractInvoice(contract, year, index, user, runKey 
   if (overlap) return fail(409, `Deze periode is al gefactureerd (${overlap.periodLabel})`)
 
   const b = await basis(contract, user)
-  const result = buildInvoice(contractDates(contract), period, b.btwPercentage)
+  const result = buildInvoice(contractDates(contract), period, b.btwPercentage, await indexen())
   if (result.error) return fail(400, result.error)
   const invoice = await prisma.invoice.create({
     data: {
@@ -146,6 +149,16 @@ export function salesInvoiceMessage(invoice, contract, { invoiceDate, dueDate })
       customer: { debtorNumber: invoice.debiteurnummer, name: invoice.customerName },
       contract: { number: invoice.contractNumber, type: contract?.contractType ?? null },
       period: { label: invoice.periodLabel, start: day(invoice.periodStart), end: day(invoice.periodEnd) },
+      // Correctie op eerder verstuurde facturen: Unit4 hoeft niets te berekenen, alleen te boeken
+      correction: invoice.type === 'correctie' && invoice.correctie
+        ? {
+            reason: invoice.correctie.reden,
+            kind: invoice.correctie.soort === 'nabetaling' ? 'additional-invoice' : 'credit-note',
+            year: invoice.correctie.jaar,
+            corrects: invoice.correctie.originelen.map(externalId),
+            index: invoice.correctie.index,
+          }
+        : null,
       tax: invoice.type === 'belasting'
         ? { type: invoice.taxType, year: invoice.taxYear, receivedAt: day(invoice.taxReceivedAt), reference: invoice.taxReference }
         : null,
@@ -158,6 +171,7 @@ export function salesInvoiceMessage(invoice, contract, { invoiceDate, dueDate })
         vatCode: contract?.btwCode ?? null,
         vatPercentage: l.btwPct,
         vatAmount: l.btw,
+        ...(l.factuurId ? { correctsInvoice: externalId(l.factuurId), invoicedBefore: l.gefactureerd, recalculated: l.opnieuwBerekend } : {}),
       })),
       totals: { net: invoice.subtotal, vat: invoice.vatAmount, gross: invoice.total },
     },
@@ -177,7 +191,11 @@ export async function sendInvoice(id, user) {
   await logMessage({
     invoiceId: invoice.id,
     direction: RICHTING.naarUnit4,
-    operation: invoice.creditOfId ? 'Creditfactuur verstuurd' : 'Factuur verstuurd',
+    operation: invoice.creditOfId
+      ? 'Creditfactuur verstuurd'
+      : invoice.type === 'correctie'
+        ? (invoice.total < 0 ? 'Creditnota (correctie) verstuurd' : 'Nabetaling (correctie) verstuurd')
+        : 'Factuur verstuurd',
     method: 'POST',
     endpoint: ENDPOINTS.salesInvoice,
     payload: message,
@@ -199,6 +217,7 @@ export async function runPreview(frequency, year, index) {
   const contracts = await prisma.contract.findMany({ where: { invoiceFrequency: frequency }, orderBy: { contractNumber: 'asc' } })
   const btwCodes = Object.fromEntries((await prisma.btwCode.findMany()).map((b) => [b.code, b.percentage]))
   const customers = Object.fromEntries((await prisma.customer.findMany()).map((k) => [k.debiteurnummer, k.name]))
+  const kaart = await indexen()
   const rows = []
   for (const c of contracts) {
     const row = { contractId: c.id, contractNumber: c.contractNumber, customerName: customers[c.debiteurnummer] ?? c.customerName }
@@ -206,7 +225,7 @@ export async function runPreview(frequency, year, index) {
     if (overlap) Object.assign(row, { state: 'gefactureerd', reason: `Al gefactureerd: ${overlap.periodLabel}`, invoice: overlap })
     else if (c.status === 'draft') Object.assign(row, { state: 'overgeslagen', reason: 'Conceptcontract' })
     else {
-      const result = buildInvoice(contractDates(c), period, btwCodes[c.btwCode])
+      const result = buildInvoice(contractDates(c), period, btwCodes[c.btwCode], kaart)
       Object.assign(row, result.error ? { state: 'overgeslagen', reason: result.error } : { state: 'gereed', total: result.total, subtotal: result.subtotal })
     }
     rows.push(row)

@@ -13,12 +13,13 @@ export default async function ContractEditPage({ params, searchParams }) {
   // Alleen vaste terugroutes toestaan (geen vrije URL's)
   const terug = (await searchParams)?.terug
   const returnTo = terug === 'kaart' ? `/kaart?contract=${parseInt(params.id)}` : '/'
-  let contract, customers = [], btwCodes = []
+  let contract, customers = [], btwCodes = [], indexCijfers = []
   try {
-    ;[contract, customers, btwCodes] = await Promise.all([
+    ;[contract, customers, btwCodes, indexCijfers] = await Promise.all([
       prisma.contract.findFirst({ where: { id: parseInt(params.id) } }),
       prisma.customer.findMany({ orderBy: { debiteurnummer: 'asc' } }),
       prisma.btwCode.findMany({ orderBy: { code: 'asc' } }),
+      prisma.indexCijfer.findMany({ select: { reeks: true, jaar: true, waarde: true, status: true, bron: true } }),
     ])
   } catch {}
 
@@ -34,5 +35,5 @@ export default async function ContractEditPage({ params, searchParams }) {
     updatedAt: contract.updatedAt.toISOString(),
   }
 
-  return <ContractEditForm contract={serialized} customers={customers} btwCodes={btwCodes} returnTo={returnTo} demo={isDemo()} />
+  return <ContractEditForm contract={serialized} customers={customers} btwCodes={btwCodes} indexCijfers={indexCijfers} returnTo={returnTo} demo={isDemo()} />
 }
