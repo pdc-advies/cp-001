@@ -1,3 +1,5 @@
+import { geindexeerdePrijs, indexTekst } from '@/lib/indexatie'
+
 // Twee soorten facturen, beide gebruikt voor de voorbeeldfactuur in het scherm én de opgeslagen factuur:
 // - contractfactuur: oppervlakte × prijs per m², of de vaste jaarprijs, verdeeld over de perioden van de frequentie
 // - belastingfactuur: een ontvangen aanslag (OV in België, OZB in Nederland) wordt per aanslagjaar volledig doorbelast
@@ -73,9 +75,20 @@ function referentie(c, period) {
   return c.invoiceRef.replaceAll('#K', String(kwartaal)).replaceAll('#J', String(period.year))
 }
 
-// c: contractvelden (ook niet-opgeslagen waarden uit het scherm). Geeft { error } of de factuur terug.
-export function buildInvoice(c, period, btwPercentage) {
-  const jaarprijs = annualPrice(c)
+// Jaarprijs voor een factuurjaar: bij een geïndexeerd contract volgens de indexeringsclausule, anders de contractprijs
+export function jaarprijsVoor(c, jaar, indexen) {
+  const index = geindexeerdePrijs(c, jaar, indexen)
+  if (index?.error) return { error: index.error }
+  if (index) return { jaarprijs: round2(Number(c.m2) * index.prijsPerM2), prijsPerM2: index.prijsPerM2, index }
+  return { jaarprijs: annualPrice(c), prijsPerM2: c.fixedPrice || c.pricePerM2 === '' || c.pricePerM2 == null ? null : Number(c.pricePerM2), index: null }
+}
+
+// c: contractvelden (ook niet-opgeslagen waarden uit het scherm); indexen: indexKaart() van de indexcijfers.
+// Geeft { error } of de factuur terug.
+export function buildInvoice(c, period, btwPercentage, indexen = null) {
+  const prijs = jaarprijsVoor(c, period.year, indexen)
+  if (prijs.error) return { error: prijs.error }
+  const { jaarprijs, index } = prijs
   if (jaarprijs == null) return { error: 'Geen oppervlakte en prijs per m² ingevuld' }
   const factor = looptijdFactor(c, period)
   if (factor === 0) return { error: `${period.label} valt buiten de looptijd van het contract` }
@@ -86,15 +99,25 @@ export function buildInvoice(c, period, btwPercentage) {
     return { code, omschrijving, grootboek, jaarbedrag, bedrag, btwPct, btw: round2((bedrag * btwPct) / 100) }
   }
 
-  const berekening = c.fixedPrice ? 'vaste jaarprijs' : `${getal(c.m2)} m² × ${eur(Number(c.pricePerM2))} per m²`
-  const lines = [regel('CONTRACT', `${c.contractType || 'Contract'} ${period.label}: ${berekening}`, c.grootboekNieuw || REKENINGEN.omzet, jaarprijs)]
-
+  const berekening = c.fixedPrice
+    ? 'vaste jaarprijs'
+    : `${getal(c.m2)} m² × ${eur(prijs.prijsPerM2)} per m²${index ? ` (${indexTekst(index)})` : ''}`
+  // De grondslag gaat mee op de regel, zodat een herberekening later kan zien wat er veranderd is
+  const grondslag = {
+    m2: c.fixedPrice ? null : Number(c.m2),
+    prijsPerM2: prijs.prijsPerM2,
+    jaarprijs,
+    index: index && { reeks: index.reeks, peiljaar: index.peiljaar, waarde: index.waarde, status: index.status, basisJaar: index.basisJaar, basisWaarde: index.basisWaarde, basisprijs: index.basisprijs },
+  }
+  const lines = [{ ...regel('CONTRACT', `${c.contractType || 'Contract'} ${period.label}: ${berekening}`, c.grootboekNieuw || REKENINGEN.omzet, jaarprijs), grondslag }]
 
   const subtotal = round2(lines.reduce((s, l) => s + l.bedrag, 0))
   const vatAmount = round2(lines.reduce((s, l) => s + l.btw, 0))
   return {
     lines,
     jaarprijs,
+    index,
+    grondslag,
     factor,
     referentie: referentie(c, period),
     subtotal,

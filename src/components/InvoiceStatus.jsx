@@ -16,4 +16,8 @@ export function StatusBadge({ status }) {
   return <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${s.className}`}>{s.label}</span>
 }
 
-export const invoiceKind = (i) => (i.creditOfId ? 'Creditfactuur' : i.type === 'belasting' ? 'Belasting' : 'Contract')
+export const invoiceKind = (i) =>
+  i.creditOfId ? 'Creditfactuur'
+    : i.type === 'belasting' ? 'Belasting'
+      : i.type === 'correctie' ? (i.total < 0 ? 'Creditnota (correctie)' : 'Nabetaling (correctie)')
+        : 'Contract'

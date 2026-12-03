@@ -36,6 +36,7 @@ model Contract {
   fixedPrice       Boolean   @default(false) @map("fixed_price")
   status           String    @default("draft")
   // Na afloop van het contract: wat er met het gebied kan (zie src/lib/gebiedStatus.js). Leeg = beschikbaar.
+  indexatie        Boolean   @default(false)
   vervolgStatus    String?   @map("vervolg_status")
   gereserveerdVoor String?   @map("gereserveerd_voor")
   notes          String?
@@ -71,6 +72,7 @@ model Invoice {
   creditOfId     Int?      @map("credit_of_id")
   credited       Boolean   @default(false)
   runKey         String?   @map("run_key")
+  correctie      Json?
   customerReference String? @map("customer_reference")
   invoiceDate    DateTime? @db.Date @map("invoice_date")
   dueDate        DateTime? @db.Date @map("due_date")
@@ -175,4 +177,21 @@ model InterfaceMessage {
 
   @@index([invoiceId])
   @@map("interface_messages")
+}
+
+// Indexcijfers per reeks en jaar (jaargemiddelde). Voorlopig zolang de bron het definitieve cijfer niet heeft gepubliceerd.
+model IndexCijfer {
+  id            Int      @id @default(autoincrement())
+  reeks         String
+  jaar          Int
+  waarde        Float
+  status        String   @default("definitief")
+  bron          String?
+  vorigeWaarde  Float?   @map("vorige_waarde")
+  vorigeStatus  String?  @map("vorige_status")
+  bijgewerktDoor String? @map("bijgewerkt_door")
+  bijgewerktOp  DateTime @updatedAt @map("bijgewerkt_op")
+
+  @@unique([reeks, jaar])
+  @@map("index_cijfers")
 }

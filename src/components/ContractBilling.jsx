@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { FileText, Send, Trash2, ExternalLink } from 'lucide-react'
-import { BELASTINGEN, FREQUENTIES, annualPrice, berekenOZB, buildInvoice, buildTaxInvoice, contractLiepIn, periodsFor } from '@/lib/invoicing'
+import { BELASTINGEN, FREQUENTIES, berekenOZB, buildInvoice, buildTaxInvoice, contractLiepIn, jaarprijsVoor, periodsFor } from '@/lib/invoicing'
+import { indexTekst } from '@/lib/indexatie'
 import { BASISTARIEF, COEFFICIENTEN, berekenOV, opcentiemenVoorJaar } from '@/lib/onroerendeVoorheffing'
 import { parseKadastrale } from '@/lib/kadastrale'
 import { StatusBadge, eur, fmtDate, invoiceKind } from '@/components/InvoiceStatus'
@@ -33,7 +34,7 @@ function Row({ label, value, strong = false }) {
 
 // Facturatie van één contract: wat het contract oplevert, de facturen en de ontvangen belastingaanslagen.
 // Rekent met de opgeslagen contractgegevens; wijzigen gebeurt in het formulier hierboven.
-export default function ContractBilling({ contract, btwCodes }) {
+export default function ContractBilling({ contract, btwCodes, indexen = null }) {
   const [invoices, setInvoices] = useState(null)
   const [year, setYear] = useState(new Date().getFullYear())
   const [index, setIndex] = useState(0)
@@ -73,8 +74,9 @@ export default function ContractBilling({ contract, btwCodes }) {
   const frequency = contract.invoiceFrequency in FREQUENTIES ? contract.invoiceFrequency : null
   const periods = frequency ? periodsFor(frequency, year) : []
   const period = periods[Math.min(index, periods.length - 1)]
-  const preview = period ? buildInvoice(contract, period, btwPercentage) : null
-  const jaarprijs = annualPrice(contract)
+  const preview = period ? buildInvoice(contract, period, btwPercentage, indexen) : null
+  const prijsJaar = jaarprijsVoor(contract, year, indexen)
+  const jaarprijs = prijsJaar.error ? null : prijsJaar.jaarprijs
 
   const isBE = parseKadastrale(contract.kadastrale).some((p) => p.land === 'BE') || contract.kadastraalInkomen != null
   const taxType = isBE ? 'OV' : 'OZB'
@@ -104,7 +106,12 @@ export default function ContractBilling({ contract, btwCodes }) {
       <div className="grid lg:grid-cols-2 gap-4 items-start">
         <Card title="Volgens het contract">
           <div className="space-y-1">
-            <Row label="Jaarbedrag" value={jaarprijs == null ? 'Geen prijs' : eur(jaarprijs)} />
+            <Row label={`Jaarbedrag ${year}`} value={jaarprijs == null ? (prijsJaar.error ?? 'Geen prijs') : eur(jaarprijs)} />
+            {prijsJaar.index && (
+              <p className={`text-xs ${prijsJaar.index.status === 'voorlopig' ? 'text-amber-700' : 'text-gray-500'}`}>
+                Geïndexeerd: {indexTekst(prijsJaar.index)}{prijsJaar.index.status === 'voorlopig' && '. Wordt herberekend zodra het definitieve cijfer er is'}.
+              </p>
+            )}
             <Row label="Frequentie" value={frequency ?? 'Niet ingesteld'} />
             <Row label="BTW" value={contract.btwCode ? `${contract.btwCode} (${btwPercentage ?? 0}%)` : 'Geen'} />
             {contract.btwCode && btwPercentage == null && (

@@ -124,9 +124,9 @@ export default function Unit4Client() {
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-gray-800">{selected.number ?? 'Nog niet geboekt'} · {inv.creditOf ? 'creditfactuur' : inv.type === 'belasting' ? 'belasting' : 'contract'}</h2>
+                  <h2 className="text-sm font-semibold text-gray-800">{selected.number ?? 'Nog niet geboekt'} · {inv.creditOf ? 'creditfactuur' : inv.type === 'belasting' ? 'belasting' : inv.correction ? (inv.correction.kind === 'credit-note' ? 'creditnota (correctie)' : 'nabetaling (correctie)') : 'contract'}</h2>
                   <p className="text-xs text-gray-500">
-                    Bron {selected.externalId}{inv.creditOf && `, crediteert ${inv.creditOf}`} · factuurdatum {fmtDate(inv.invoiceDate)} · vervaldatum {fmtDate(inv.dueDate)}
+                    Bron {selected.externalId}{inv.creditOf && `, crediteert ${inv.creditOf}`}{inv.correction && `, corrigeert ${inv.correction.corrects.join(', ')}`} · factuurdatum {fmtDate(inv.invoiceDate)} · vervaldatum {fmtDate(inv.dueDate)}
                   </p>
                   {selected.bookedAt && <p className="text-xs text-gray-500">Geboekt {fmtDate(selected.bookedAt)} door {selected.bookedBy}{selected.paidAt && ` · betaald ${fmtDate(selected.paidAt)}`}</p>}
                 </div>

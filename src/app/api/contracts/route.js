@@ -37,6 +37,7 @@ export async function POST(request) {
         btwCode: body.btwCode ?? null,
         invoiceRef: body.invoiceRef ?? null,
         fixedPrice: body.fixedPrice ?? false,
+        indexatie: Boolean(body.indexatie),
         status: body.status || 'draft',
         notes: body.notes ?? null
       }

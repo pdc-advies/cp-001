@@ -9,6 +9,8 @@ import ContractCustomer from './ContractCustomer'
 import { VERVOLG_OPTIES, isVerlopen } from '@/lib/gebiedStatus'
 import ContractBilling from './ContractBilling'
 import { parseKadastrale } from '@/lib/kadastrale'
+import Link from 'next/link'
+import { formuleControle, geindexeerdePrijs, indexKaart, indexTekst } from '@/lib/indexatie'
 import opcentiemen from '@/lib/opcentiemen.json'
 
 const inputClass = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
@@ -37,7 +39,8 @@ function formatCurrency(v) {
   return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(v)
 }
 
-export default function ContractEditForm({ contract, customers, btwCodes = [], returnTo = '/', demo = false }) {
+export default function ContractEditForm({ contract, customers, btwCodes = [], indexCijfers = [], returnTo = '/', demo = false }) {
+  const indexen = useMemo(() => indexKaart(indexCijfers), [indexCijfers])
   const router = useRouter()
 
   const [form, setForm] = useState({
@@ -61,6 +64,7 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
     baseIndexYear: contract.baseIndexYear ?? '',
     indexSeries: contract.indexSeries ?? '',
     priceIndex: contract.priceIndex ?? '',
+    indexatie: contract.indexatie ?? false,
     contractValue: contract.contractValue ?? '',
     grootboekNieuw: contract.grootboekNieuw ?? '',
     grootboekOud: contract.grootboekOud ?? '',
@@ -387,6 +391,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
             </div>
           )}
 
+          {!form.fixedPrice && <IndexatieClausule form={form} setForm={setForm} indexen={indexen} formatCurrency={formatCurrency} />}
+
           <Field label={form.fixedPrice ? 'Jaarprijs (€)' : 'Contractwaarde (€) — handmatig overschrijven'}>
             <input type="number" step="0.01" min="0" value={form.contractValue} onChange={set('contractValue')} className={`${inputClass} max-w-xs`} />
           </Field>
@@ -460,8 +466,52 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], r
 
       {demo && (
         <div className="mt-8">
-          <ContractBilling contract={contract} btwCodes={btwCodes} />
+          <ContractBilling contract={contract} btwCodes={btwCodes} indexen={indexen} />
         </div>
+      )}
+    </div>
+  )
+}
+
+// Indexeringsclausule: aan/uit en wat de formule voor dit en volgend jaar oplevert
+function IndexatieClausule({ form, setForm, indexen, formatCurrency }) {
+  const jaar = new Date().getFullYear()
+  const c = { ...form, fixedPrice: false }
+  const controle = formuleControle(c, indexen, jaar)
+  const jaren = [jaar, jaar + 1].map((j) => ({ j, g: geindexeerdePrijs(c, j, indexen, { ookZonderVinkje: true }) }))
+  const kan = ['sluit-aan', 'wijkt-af'].includes(controle.state)
+  return (
+    <div className="rounded-lg border border-gray-200 px-4 py-3 text-sm space-y-2">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={Boolean(form.indexatie)}
+          disabled={!kan && !form.indexatie}
+          onChange={(e) => setForm((f) => ({ ...f, indexatie: e.target.checked }))}
+          className="w-4 h-4 accent-blue-600"
+        />
+        <span className="font-medium text-gray-800">Jaarlijks indexeren volgens de reeks</span>
+        <Link href="/indexatie" className="ml-auto text-xs text-blue-600 hover:underline">Indexcijfers</Link>
+      </label>
+      <p className="text-xs text-gray-500">
+        Prijs per m² in jaar J = basisprijs × {form.indexSeries || 'reeks'}(J − 1) / {form.indexSeries || 'reeks'} {form.baseIndexYear || 'basisjaar'}.
+        {form.indexatie ? ' Facturen gebruiken deze prijs, niet de vaste prijs per m² hierboven.' : ' Uit: facturen gebruiken de prijs per m² hierboven.'}
+      </p>
+      {controle.reden && !controle.berekend && <p className="text-xs text-amber-700">{controle.reden}.</p>}
+      {jaren.some(({ g }) => g && !g.error) && (
+        <ul className="text-xs text-gray-600 space-y-0.5">
+          {jaren.map(({ j, g }) => (
+            <li key={j} className="flex justify-between gap-4">
+              <span>{j}: {g?.error ? g.error : indexTekst(g)}</span>
+              {g && !g.error && <span className="tabular-nums font-medium text-gray-800">{formatCurrency(g.prijsPerM2)} per m²</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {controle.state === 'wijkt-af' && (
+        <p className="text-xs text-amber-700">
+          De formule geeft voor {jaar} {formatCurrency(controle.berekend.prijsPerM2)} per m², op het contract staat {formatCurrency(controle.huidig)}. Controleer basisprijs en basisjaar.
+        </p>
       )}
     </div>
   )

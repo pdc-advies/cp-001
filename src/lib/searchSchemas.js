@@ -87,7 +87,7 @@ export const btwSchema = {
   fields: { code: { label: 'Code', get: (b) => b.code } },
 }
 
-const SOORT = (i) => (i.creditOfId ? 'creditfactuur' : i.type === 'belasting' ? `belasting ${i.taxType ?? ''} ${i.taxYear ?? ''}` : 'contractfactuur')
+const SOORT = (i) => (i.creditOfId ? 'creditfactuur' : i.type === 'belasting' ? `belasting ${i.taxType ?? ''} ${i.taxYear ?? ''}` : i.type === 'correctie' ? `correctie ${i.correctie?.reden ?? ''} ${i.total < 0 ? 'creditnota' : 'nabetaling'}` : 'contractfactuur')
 const belastingBedrag = (soort) => (i, jaar) =>
   i.type === 'belasting' && i.taxType === soort && (jaar == null || i.taxYear === jaar) ? i.subtotal : null
 
