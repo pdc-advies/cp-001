@@ -1,3 +1,6 @@
+import Link from 'next/link'
+import { factuurNummer } from '@/lib/invoiceRelations'
+
 // Gedeeld door de factuurschermen
 export const STATUS = {
   aangemaakt: { label: 'Concept', className: 'bg-gray-100 text-gray-700' },
@@ -18,6 +21,42 @@ export function StatusBadge({ status }) {
 
 export const invoiceKind = (i) =>
   i.creditOfId ? 'Creditfactuur'
-    : i.type === 'belasting' ? 'Belasting'
+    : i.type === 'belasting' ? 'Grondgebonden heffing'
       : i.type === 'correctie' ? (i.total < 0 ? 'Creditnota (correctie)' : 'Nabetaling (correctie)')
         : 'Contract'
+
+// Het factuurnummer uit Unit4, met onze eigen referentie eronder. Unit4 kent het nummer toe bij het boeken.
+export function InvoiceNumber({ invoice: i }) {
+  return (
+    <span className="block">
+      {i.unit4Number
+        ? <span className="font-medium text-gray-800 whitespace-nowrap">{i.unit4Number}</span>
+        : <span className="text-xs text-gray-400">{i.status === 'aangemaakt' ? 'Nog niet verstuurd' : 'Volgt bij boeking in Unit4'}</span>}
+      <span className="block text-xs text-gray-400">CP001-{i.id}</span>
+    </span>
+  )
+}
+
+const MAX_RELATIES = 4
+
+// De koppeling tussen een factuur en haar creditnota's of correcties, in beide richtingen en aanklikbaar
+export function InvoiceRelations({ relatie }) {
+  const regel = (tekst, { invoice, bedrag }) => (
+    <span key={`${tekst}-${invoice.id}`} className="block text-xs text-gray-500">
+      {tekst} <Link href={`/facturen/${invoice.id}`} className="text-blue-700 hover:underline">{factuurNummer(invoice)}</Link>
+      {tekst === 'Corrigeert' && ` (${invoice.periodLabel})`}: <span className={`tabular-nums ${bedrag < 0 ? 'text-red-700' : ''}`}>{eur(bedrag)}</span>
+      {tekst !== 'Corrigeert' && invoice.status === 'aangemaakt' && ' (concept)'}
+    </span>
+  )
+  const regels = [
+    ...relatie.corrigeert.map((r) => regel('Corrigeert', r)),
+    ...relatie.gecorrigeerdDoor.map((r) => regel(r.bedrag < 0 ? 'Creditnota' : 'Nabetaling', r)),
+  ]
+  if (!regels.length) return null
+  return (
+    <>
+      {regels.slice(0, MAX_RELATIES)}
+      {regels.length > MAX_RELATIES && <span className="block text-xs text-gray-400">en nog {regels.length - MAX_RELATIES}</span>}
+    </>
+  )
+}

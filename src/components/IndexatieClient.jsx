@@ -323,10 +323,16 @@ function Herberekening({ data, busy, run, setMelding, reload }) {
             </div>
           )}
 
+          {data.vastePrijs > 0 && (
+            <p className="text-xs text-gray-500">
+              {data.vastePrijs} factu{data.vastePrijs === 1 ? 'ur is' : 'ren zijn'} gemaakt tegen de contractprijs, voordat de indexatie aanstond. Die blijven zoals ze zijn en worden niet herberekend.
+            </p>
+          )}
+
           {voorstellen.length === 0 ? (
             <p className="text-sm text-gray-500 py-2">
               Geen verschillen: alles wat naar Unit4 is gegaan, klopt met de huidige cijfers.
-              {data.gecontroleerd === 0 && <> Er zijn nog geen contractfacturen; maak ze in de <Link href="/facturatie" className="text-blue-600 hover:underline">factuurrun</Link>.</>}
+              {data.gecontroleerd === 0 && data.vastePrijs === 0 && <> Er zijn nog geen contractfacturen; maak ze in de <Link href="/facturatie" className="text-blue-600 hover:underline">factuurrun</Link>.</>}
             </p>
           ) : (
             <>

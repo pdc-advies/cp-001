@@ -96,7 +96,8 @@ export const invoiceSchema = {
   name: 'facturen',
   text: (i) => [
     i.contractNumber, i.customerName, i.debiteurnummer, i.periodLabel, i.unit4Number, `CP001-${i.id}`, i.taxReference,
-    i.customerReference, i.status, SOORT(i), i.createdBy,
+    i.customerReference, i.status, SOORT(i), i.createdBy, ...(i.betreft ?? []),
+    i.type === 'belasting' ? 'terugvorderen grondgebonden heffingen' : null,
   ],
   defaultAmount: 'bedrag',
   yearAmounts: ['ov', 'ozb'],
@@ -120,7 +121,7 @@ export const invoiceSchema = {
 // Regel in de factuurrun (voorbeeld per contract)
 export const runRowSchema = {
   name: 'factuurrun',
-  text: (r) => [r.contractNumber, r.customerName, r.reason, r.state, r.invoice?.unit4Number, r.invoice?.status],
+  text: (r) => [r.contractNumber, r.customerName, r.reason, r.state, r.invoice?.unit4Number, r.invoice && `CP001-${r.invoice.id}`, r.invoice?.status, ...(r.correcties ?? [])],
   defaultAmount: 'bedrag',
   amounts: { bedrag: { label: 'Totaal', get: (r) => r.invoice?.total ?? r.total ?? null } },
   status: (r) => r.state,

@@ -180,7 +180,8 @@ export async function herberekeningOverzicht() {
       voorstellen: r.voorstellen.map((v) => ({ ...v, regels: v.regels.map(zonderZwaar) })),
       concepten: r.concepten.map((c) => ({ ...zonderZwaar(c), nieuw: { subtotal: c.nieuw.subtotal }, contractNumber: c.invoice.contractNumber })),
       overgeslagen: r.overgeslagen.map((o) => ({ id: o.invoice.id, contractNumber: o.invoice.contractNumber, periodLabel: o.invoice.periodLabel, reden: o.reden })),
-      gecontroleerd: invoices.filter((i) => i.type === 'contract').length,
+      vastePrijs: r.vastePrijs.length,
+      gecontroleerd: invoices.filter((i) => i.type === 'contract').length - r.vastePrijs.length,
     },
   }
 }

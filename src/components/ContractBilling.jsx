@@ -7,7 +7,8 @@ import { BELASTINGEN, FREQUENTIES, berekenOZB, buildInvoice, buildTaxInvoice, co
 import { indexTekst } from '@/lib/indexatie'
 import { BASISTARIEF, COEFFICIENTEN, berekenOV, opcentiemenVoorJaar } from '@/lib/onroerendeVoorheffing'
 import { parseKadastrale } from '@/lib/kadastrale'
-import { StatusBadge, eur, fmtDate, invoiceKind } from '@/components/InvoiceStatus'
+import { InvoiceNumber, InvoiceRelations, StatusBadge, eur, fmtDate, invoiceKind } from '@/components/InvoiceStatus'
+import { factuurRelaties, factuurSaldo, isCorrectie } from '@/lib/invoiceRelations'
 
 const SIMULATOR_URL = 'https://belastingen.fenb.be/ui/public/simulaties/ov'
 const JAREN = [2025, 2026, 2027]
@@ -93,6 +94,10 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
   const verschil = tax.amount !== '' && berekend != null ? Number(tax.amount) - berekend : null
   const zelfdeBedrag = corrigeert && Number(tax.amount) === bestaand.subtotal
 
+  const relatie = factuurRelaties(invoices ?? [])
+  const saldo = factuurSaldo(invoices ?? [])
+  const heeftCorrecties = invoices?.some(isCorrectie)
+
   const createTax = async () => {
     const ok = await act('/api/invoices', 'POST', { type: 'belasting', contractId: contract.id, taxType, taxYear, ...tax, corrects: corrigeert ? bestaand.id : undefined })
     if (ok) setTax((t) => ({ ...t, amount: '', reference: '' }))
@@ -100,11 +105,11 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
 
   return (
     <section id="facturatie" className="space-y-4 scroll-mt-20">
-      <h2 className="text-lg font-semibold text-gray-900">Terugvorderen Grondgebonden Heffingen</h2>
+      <h2 className="text-lg font-semibold text-gray-900">Facturatie</h2>
       {error && <div className="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
 
       <div className="grid lg:grid-cols-2 gap-4 items-start">
-        <Card title="Volgens het contract">
+        <Card title="Contractfacturen">
           <div className="space-y-1">
             <Row label={`Jaarbedrag ${year}`} value={jaarprijs == null ? (prijsJaar.error ?? 'Geen prijs') : eur(jaarprijs)} />
             {prijsJaar.index && (
@@ -148,8 +153,8 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
           )}
         </Card>
 
-        <Card title={`Belastingaanslag ontvangen: ${BELASTINGEN[taxType].label}`}>
-          <p className="text-xs text-gray-500">Aparte factuur zodra de aanslag van de overheid binnen is, volledig doorbelast. Ook voor oudere aanslagjaren.</p>
+        <Card title="Terugvorderen Grondgebonden Heffingen">
+          <p className="text-xs text-gray-500">{BELASTINGEN[taxType].label} ({isBE ? 'België' : 'Nederland'}): aparte factuur zodra de aanslag van de overheid binnen is, volledig doorbelast. Ook voor oudere aanslagjaren.</p>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             {AANSLAGJAREN.filter((y) => contractLiepIn(contract, y)).map((y) => {
               const inv = lopend(y)
@@ -225,26 +230,43 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
 
       <Card title="Facturen van dit contract">
         {invoices?.length === 0 && <p className="text-sm text-gray-400">Nog geen facturen.</p>}
+        {heeftCorrecties && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[['Gefactureerd', saldo.gefactureerd], ['Nabetalingen', saldo.nabetaald], ["Creditnota's", saldo.gecrediteerd], ['Per saldo', saldo.netto]].map(([label, bedrag]) => (
+              <div key={label} className="rounded-lg bg-gray-50 px-3 py-2">
+                <p className="text-xs text-gray-500">{label}</p>
+                <p className={`text-sm font-semibold tabular-nums ${bedrag < 0 ? 'text-red-700' : 'text-gray-900'}`}>{eur(bedrag)}</p>
+              </div>
+            ))}
+            <p className="col-span-full text-xs text-gray-400">Inclusief BTW, zonder concepten.</p>
+          </div>
+        )}
         {invoices?.length > 0 && (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-gray-500 border-b border-gray-200">
                 <th className="py-1.5 text-left font-medium">Soort</th>
                 <th className="py-1.5 text-left font-medium">Omschrijving</th>
                 <th className="py-1.5 text-left font-medium">Status</th>
-                <th className="py-1.5 text-left font-medium">Nummer</th>
+                <th className="py-1.5 text-left font-medium">Factuurnummer Unit4</th>
                 <th className="py-1.5 text-right font-medium">Totaal</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {invoices.map((i) => (
-                <tr key={i.id} className="border-b border-gray-100">
-                  <td className="py-2 text-xs text-gray-500">{invoiceKind(i)}</td>
-                  <td className="py-2"><Link href={`/facturen/${i.id}`} className="text-blue-700 hover:underline">{i.periodLabel}</Link></td>
+                <tr key={i.id} className="border-b border-gray-100 align-top">
+                  <td className={`py-2 pr-2 text-xs ${i.total < 0 ? 'text-red-700' : 'text-gray-500'}`}>{invoiceKind(i)}</td>
+                  <td className="py-2"><Link href={`/facturen/${i.id}`} className="text-blue-700 hover:underline">{i.periodLabel}</Link>
+                    <InvoiceRelations relatie={relatie(i.id)} />
+                  </td>
                   <td className="py-2"><StatusBadge status={i.status} />{i.credited && <span className="ml-1 text-xs text-gray-400">gecrediteerd</span>}</td>
-                  <td className="py-2 text-xs text-gray-500">{i.unit4Number ?? '—'}{i.dueDate && i.status !== 'betaald' && ` · vervalt ${fmtDate(i.dueDate)}`}</td>
-                  <td className="py-2 text-right tabular-nums">{eur(i.total)}</td>
+                  <td className="py-2">
+                    <InvoiceNumber invoice={i} />
+                    {i.dueDate && i.status !== 'betaald' && i.total >= 0 && <span className="block text-xs text-gray-500">vervalt {fmtDate(i.dueDate)}</span>}
+                  </td>
+                  <td className={`py-2 text-right tabular-nums ${i.total < 0 ? 'text-red-700' : ''}`}>{eur(i.total)}</td>
                   <td className="py-2 pl-2 text-right whitespace-nowrap">
                     {i.status === 'aangemaakt' && (
                       <>
@@ -263,6 +285,7 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </section>

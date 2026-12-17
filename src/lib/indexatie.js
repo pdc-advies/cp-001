@@ -106,7 +106,7 @@ const grondslagVan = (invoice) => invoice.lines?.find((l) => l.grondslag)?.grond
  * Vergelijkt per contractfactuur wat gefactureerd is (plus eerdere correcties) met wat het nu zou zijn.
  * - invoices: alle facturen (contract, correctie, ...) van de betrokken contracten
  * - herbereken(invoice) → { subtotal, lines, grondslag } of { error }: de factuur opnieuw opgebouwd met de huidige gegevens
- * Geeft { voorstellen: [per contract en jaar], concepten: [verouderde concepten], overgeslagen: [...] }
+ * Geeft { voorstellen: [per contract en jaar], concepten: [verouderde concepten], overgeslagen: [...], vastePrijs: [niet vergeleken] }
  */
 export function herberekening(invoices, herbereken) {
   const correcties = {}
@@ -124,11 +124,17 @@ export function herberekening(invoices, herbereken) {
   const groepen = new Map()
   const concepten = []
   const overgeslagen = []
+  const vastePrijs = []
   const originelen = invoices.filter((i) => i.type === 'contract' && !i.creditOfId && !i.credited)
   for (const inv of originelen) {
     const opnieuw = herbereken(inv)
     if (!opnieuw || opnieuw.error) {
       if (opnieuw?.error) overgeslagen.push({ invoice: inv, reden: opnieuw.error })
+      continue
+    }
+    // Gemaakt tegen de afgesproken contractprijs, voordat de indexatie aanstond: indexatie aanzetten verandert dat niet
+    if (opnieuw.grondslag?.index && !vorige(inv)?.index) {
+      vastePrijs.push(inv)
       continue
     }
     const gefactureerd = round2(inv.subtotal + (correcties[inv.id] ?? 0))
@@ -162,7 +168,7 @@ export function herberekening(invoices, herbereken) {
     }
   })
   voorstellen.sort((a, b) => a.contractNumber.localeCompare(b.contractNumber) || a.jaar - b.jaar)
-  return { voorstellen, concepten, overgeslagen }
+  return { voorstellen, concepten, overgeslagen, vastePrijs }
 }
 
 // Omschrijving van een correctieregel, bv. "Indexcorrectie Q1 2027: CPI 2026 104,63 (voorlopig) → 104,90"
