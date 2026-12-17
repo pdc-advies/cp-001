@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { FilePlus2, Send, Loader2 } from 'lucide-react'
-import { FREQUENTIES, periodsFor } from '@/lib/invoicing'
-import { StatusBadge, eur, invoiceKind } from '@/components/InvoiceStatus'
+import { BELASTINGEN, FREQUENTIES, periodsFor } from '@/lib/invoicing'
+import { InvoiceNumber, InvoiceRelations, StatusBadge, eur, invoiceKind } from '@/components/InvoiceStatus'
+import { factuurNummer, factuurRelaties, isCorrectie } from '@/lib/invoiceRelations'
 import SmartSearch, { useUrlQuery } from '@/components/SmartSearch'
 import { searchRecords } from '@/lib/search'
 import { invoiceSchema, runRowSchema } from '@/lib/searchSchemas'
@@ -20,15 +21,73 @@ const STATE = {
 
 const huidigeIndex = (frequency) => Math.floor(new Date().getMonth() / (12 / FREQUENTIES[frequency]))
 
+const DELEN = [
+  ['', 'Contractfacturen', 'Factuurrun: het Contractenportaal bepaalt per periode welke contracten gefactureerd worden, maakt concepten uit de contractgegevens en stuurt ze na controle naar Unit4.'],
+  ['heffingen', 'Terugvorderen Grondgebonden Heffingen', 'Belastingaanslagen van de overheid (Nederland: onroerendezaakbelasting, België: onroerende voorheffing) die met een eigen factuur aan de klant worden doorbelast. Een ontvangen aanslag leg je vast op het contract.'],
+  ['correcties', "Creditnota's en correcties", 'Alle creditnota\'s en nabetalingen, met het contract en de factuur waar ze bij horen. Ze ontstaan bij een herberekening onder Indexatie, of als een geboekte belastingaanslag een nieuw bedrag krijgt.'],
+]
+
+// Facturen met hun Unit4-nummer, contract en eventuele creditnota's; gebruikt voor de heffingen en de correcties
+function InvoiceTable({ invoices, totaal, relatie, concepten, onSend, busy, leeg, metLand }) {
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+      <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm text-gray-600">
+        <span>{invoices.length === totaal ? totaal : `${invoices.length} van ${totaal}`} facturen</span>
+        <button onClick={() => onSend(concepten)} disabled={busy || !concepten.length} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-800 rounded-lg hover:bg-slate-700 disabled:opacity-50">
+          <Send className="w-4 h-4" />
+          Concepten versturen naar Unit4 ({concepten.length})
+        </button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-gray-500 border-y border-gray-200 bg-gray-50">
+              <th className="px-4 py-2 text-left font-medium">Factuurnummer Unit4</th>
+              <th className="px-4 py-2 text-left font-medium">Omschrijving</th>
+              {metLand && <th className="px-4 py-2 text-left font-medium">Land</th>}
+              <th className="px-4 py-2 text-left font-medium">Contract</th>
+              <th className="px-4 py-2 text-left font-medium">Status</th>
+              <th className="px-4 py-2 text-right font-medium">Totaal</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoices.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">{totaal ? 'Niets gevonden' : leeg}</td></tr>}
+            {invoices.map((i) => (
+              <tr key={i.id} className="border-b border-gray-100 align-top">
+                <td className="px-4 py-2"><Link href={`/facturen/${i.id}`} className="hover:underline"><InvoiceNumber invoice={i} /></Link></td>
+                <td className="px-4 py-2 text-gray-700">
+                  {i.periodLabel}
+                  <span className="block text-xs text-gray-400">{invoiceKind(i)}</span>
+                  <InvoiceRelations relatie={relatie(i.id)} />
+                </td>
+                {metLand && <td className="px-4 py-2 text-gray-600">{BELASTINGEN[i.taxType]?.land ?? '—'}</td>}
+                <td className="px-4 py-2">
+                  <Link href={`/contracts/${i.contractId}#facturatie`} className="font-medium text-blue-700 hover:underline">{i.contractNumber}</Link>
+                  <span className="block text-xs text-gray-500">{i.customerName}</span>
+                </td>
+                <td className="px-4 py-2"><StatusBadge status={i.status} /></td>
+                <td className={`px-4 py-2 text-right tabular-nums ${i.total < 0 ? 'text-red-700' : ''}`}>{eur(i.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// Facturatie (afdeling Financiën): contractfacturen, het terugvorderen van grondgebonden heffingen en de correcties
 export default function FactuurrunClient() {
   const [frequency, setFrequency] = useState('Kwartaal')
   const [year, setYear] = useState(new Date().getFullYear())
   const [index, setIndex] = useState(huidigeIndex('Kwartaal'))
   const [preview, setPreview] = useState(null)
-  const [concepts, setConcepts] = useState([])
+  const [invoices, setInvoices] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [search, setSearch] = useUrlQuery()
+  const [deelParam, setDeel] = useUrlQuery('deel')
+  const [deel, , uitleg] = DELEN.find(([key]) => key === deelParam) ?? DELEN[0]
 
   const periods = periodsFor(frequency, year)
 
@@ -39,7 +98,7 @@ export default function FactuurrunClient() {
     ])
     if (p.error) throw new Error(p.error)
     setPreview(p)
-    setConcepts(i.filter((x) => x.status === 'aangemaakt'))
+    setInvoices(i)
   }, [frequency, year, index])
 
   useEffect(() => {
@@ -71,10 +130,24 @@ export default function FactuurrunClient() {
   }
 
   const ready = preview?.rows.filter((r) => r.state === 'gereed') ?? []
+  const concepts = useMemo(() => invoices.filter((x) => x.status === 'aangemaakt'), [invoices])
+  const relatie = useMemo(() => factuurRelaties(invoices), [invoices])
   const runConcepts = concepts.filter((c) => c.runKey === preview?.runKey)
-  const otherConcepts = concepts.filter((c) => c.runKey !== preview?.runKey)
+  const otherConcepts = concepts.filter((c) => c.runKey !== preview?.runKey && c.type !== 'belasting' && !isCorrectie(c))
   // Zoeken filtert alleen wat getoond wordt; de knoppen werken op de hele run
-  const shownRows = useMemo(() => (preview ? searchRecords(preview.rows, search, runRowSchema).map((r) => r.item) : []), [preview, search])
+  const shownRows = useMemo(() => {
+    if (!preview) return []
+    const rows = preview.rows.map((r) => ({ ...r, correcties: r.invoice ? relatie(r.invoice.id).gecorrigeerdDoor.map((c) => factuurNummer(c.invoice)) : [] }))
+    return searchRecords(rows, search, runRowSchema).map((r) => r.item)
+  }, [preview, search, relatie])
+  const correcties = useMemo(
+    () => invoices.filter(isCorrectie).map((i) => ({ ...i, betreft: relatie(i.id).corrigeert.map((r) => factuurNummer(r.invoice)) })),
+    [invoices, relatie]
+  )
+  const shownCorrecties = useMemo(() => searchRecords(correcties, search, invoiceSchema).map((r) => r.item), [correcties, search])
+  const heffingen = useMemo(() => invoices.filter((i) => i.type === 'belasting'), [invoices])
+  const shownHeffingen = useMemo(() => searchRecords(heffingen, search, invoiceSchema).map((r) => r.item), [heffingen, search])
+  const lijst = { heffingen: [heffingen, shownHeffingen], correcties: [correcties, shownCorrecties] }[deel]
   const shownOther = useMemo(() => searchRecords(otherConcepts, search, invoiceSchema).map((r) => r.item), [otherConcepts, search])
   const sendAll = (list) => act(async () => {
     for (const c of list) await call(`/api/invoices/${c.id}`, 'PATCH', { action: 'send' })
@@ -83,12 +156,25 @@ export default function FactuurrunClient() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-gray-900">Terugvorderen Grondgebonden Heffingen</h1>
-        <p className="text-sm text-gray-500">
-          Factuurrun: het Contractenportaal bepaalt per periode welke contracten gefactureerd worden, maakt concepten uit de contractgegevens en stuurt ze na controle naar Unit4.
-        </p>
+        <p className="text-xs font-medium text-gray-500">Financiën</p>
+        <h1 className="text-xl font-semibold text-gray-900">Facturatie</h1>
+        <div className="mt-3 flex flex-wrap gap-x-1 border-b border-gray-200">
+          {DELEN.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={deel === key ? 'page' : undefined}
+              onClick={() => setDeel(key)}
+              className={`-mb-px px-3 py-2 text-sm font-medium border-b-2 ${deel === key ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'}`}
+            >
+              {label}{key === 'heffingen' && preview && ` (${heffingen.length})`}{key === 'correcties' && preview && ` (${correcties.length})`}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-gray-500">{uitleg}</p>
       </div>
 
+      {!lijst && (
       <div className="flex flex-wrap items-end gap-3 bg-white rounded-xl border border-gray-200 p-4">
         <label className="text-xs font-medium text-gray-500">Frequentie<br />
           <select value={frequency} onChange={(e) => changeFrequency(e.target.value)} className={selectClass}>
@@ -124,20 +210,34 @@ export default function FactuurrunClient() {
           </button>
         </div>
       </div>
+      )}
 
       <SmartSearch
         value={search}
         onChange={setSearch}
-        schema={runRowSchema}
-        placeholder="Zoek in deze run: contract, klant, gereed, > 5000…"
-        resultCount={search && preview ? shownRows.length : null}
+        schema={lijst ? invoiceSchema : runRowSchema}
+        placeholder={lijst ? 'Zoek: factuurnummer, contract, klant, geboekt, 2025…' : 'Zoek in deze run: contract, klant, gereed, > 5000…'}
+        resultCount={search && preview ? (lijst ? lijst[1] : shownRows).length : null}
         className="max-w-md"
       />
 
       {error && <div className="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
       {!preview && !error && <Loader2 className="w-5 h-5 mx-auto animate-spin text-gray-400" />}
 
-      {preview && (
+      {preview && lijst && (
+        <InvoiceTable
+          invoices={lijst[1]}
+          totaal={lijst[0].length}
+          concepten={lijst[0].filter((i) => i.status === 'aangemaakt')}
+          relatie={relatie}
+          onSend={sendAll}
+          busy={busy}
+          metLand={deel === 'heffingen'}
+          leeg={deel === 'heffingen' ? 'Nog geen aanslagen doorbelast.' : "Nog geen creditnota's of correcties."}
+        />
+      )}
+
+      {preview && !lijst && (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 text-sm text-gray-600">
             {preview.period.label}: {preview.rows.length} contract{preview.rows.length === 1 ? '' : 'en'} met frequentie {frequency.toLowerCase()}
@@ -149,7 +249,8 @@ export default function FactuurrunClient() {
                 <th className="px-4 py-2 text-left font-medium">Contract</th>
                 <th className="px-4 py-2 text-left font-medium">Klant</th>
                 <th className="px-4 py-2 text-left font-medium">Run</th>
-                <th className="px-4 py-2 text-left font-medium">Factuur</th>
+                <th className="px-4 py-2 text-left font-medium">Factuurnummer Unit4</th>
+                <th className="px-4 py-2 text-left font-medium">Status</th>
                 <th className="px-4 py-2 text-right font-medium">Totaal</th>
               </tr>
             </thead>
@@ -164,11 +265,13 @@ export default function FactuurrunClient() {
                   </td>
                   <td className="px-4 py-2">
                     {r.invoice ? (
-                      <Link href={`/facturen/${r.invoice.id}`} className="inline-flex items-center gap-2 hover:underline">
-                        <StatusBadge status={r.invoice.status} />
-                        <span className="text-xs text-gray-500">{r.invoice.unit4Number ?? r.invoice.periodLabel}</span>
-                      </Link>
+                      <>
+                        <Link href={`/facturen/${r.invoice.id}`} className="hover:underline"><InvoiceNumber invoice={r.invoice} /></Link>
+                        <InvoiceRelations relatie={relatie(r.invoice.id)} />
+                      </>
                     ) : '—'}
+                  </td>
+                  <td className="px-4 py-2">{r.invoice ? <StatusBadge status={r.invoice.status} /> : '—'}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">{eur(r.invoice?.total ?? r.total)}</td>
                 </tr>
@@ -178,10 +281,10 @@ export default function FactuurrunClient() {
         </div>
       )}
 
-      {otherConcepts.length > 0 && (
+      {!lijst && otherConcepts.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-800">Overige concepten (belastingaanslagen, losse facturen, andere runs)</h2>
+            <h2 className="text-sm font-semibold text-gray-800">Overige concepten (losse facturen, andere runs)</h2>
             <button onClick={() => sendAll(otherConcepts)} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-800 rounded-lg hover:bg-slate-700 disabled:opacity-50">
               <Send className="w-3.5 h-3.5" />
               Alle versturen ({otherConcepts.length})

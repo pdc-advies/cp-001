@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
@@ -5,7 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { isDemo } from '@/lib/demo'
 import { AFZENDER, BELASTINGEN } from '@/lib/invoicing'
 import { fmtIndex } from '@/lib/indexatie'
-import { StatusBadge, eur, fmtDate } from '@/components/InvoiceStatus'
+import { factuurNummer, factuurRelaties } from '@/lib/invoiceRelations'
+import { StatusBadge, eur, fmtDate, invoiceKind } from '@/components/InvoiceStatus'
 import MessageList from '@/components/MessageList'
 import PrintButton from '@/components/PrintButton'
 
@@ -18,14 +20,17 @@ export default async function InvoicePage({ params }) {
   const id = parseInt((await params).id)
   const invoice = await prisma.invoice.findFirst({ where: { id } })
   if (!invoice) notFound()
-  const [customer, messages, original] = await Promise.all([
+  const [customer, messages, vanContract] = await Promise.all([
     invoice.debiteurnummer ? prisma.customer.findFirst({ where: { debiteurnummer: invoice.debiteurnummer } }) : null,
     prisma.interfaceMessage.findMany({ where: { invoiceId: id }, orderBy: { id: 'asc' } }),
-    invoice.creditOfId ? prisma.invoice.findFirst({ where: { id: invoice.creditOfId } }) : null,
+    prisma.invoice.findMany({ where: { contractId: invoice.contractId } }),
   ])
-  const gecorrigeerd = invoice.correctie?.originelen?.length
-    ? await prisma.invoice.findMany({ where: { id: { in: invoice.correctie.originelen } }, select: { id: true, unit4Number: true, periodLabel: true } })
-    : []
+  // Creditnota's en correcties horen altijd bij een factuur van hetzelfde contract
+  const { corrigeert, gecorrigeerdDoor } = factuurRelaties(vanContract)(id)
+  const nummerVan = Object.fromEntries(corrigeert.map((r) => [r.invoice.id, factuurNummer(r.invoice)]))
+  // Concepten tellen pas mee als ze naar Unit4 zijn, net als in het overzicht op het contract
+  const verstuurd = gecorrigeerdDoor.filter((r) => r.invoice.status !== 'aangemaakt')
+  const netto = verstuurd.reduce((s, r) => s + r.bedrag, invoice.total)
   const correctie = invoice.type === 'correctie'
   const credit = Boolean(invoice.creditOfId) || (correctie && invoice.total < 0)
   const titel = correctie ? (credit ? 'Creditnota' : 'Factuur (nabetaling)') : credit ? 'Creditfactuur' : 'Factuur'
@@ -46,6 +51,28 @@ export default async function InvoicePage({ params }) {
           <PrintButton />
         </span>
       </div>
+
+      {gecorrigeerdDoor.length > 0 && (
+        <section className="bg-white rounded-xl border border-gray-200 p-5 print:hidden">
+          <h2 className="text-sm font-semibold text-gray-800 mb-2">Creditnota&apos;s en correcties op deze factuur</h2>
+          <table className="w-full text-sm">
+            <tbody>
+              {gecorrigeerdDoor.map(({ invoice: c, bedrag }) => (
+                <tr key={c.id} className="border-b border-gray-100">
+                  <td className="py-2 pr-3"><Link href={`/facturen/${c.id}`} className="font-medium text-blue-700 hover:underline">{factuurNummer(c)}</Link></td>
+                  <td className="py-2 pr-3 text-gray-600">{invoiceKind(c)}</td>
+                  <td className="py-2 pr-3"><StatusBadge status={c.status} /></td>
+                  <td className={`py-2 text-right tabular-nums ${bedrag < 0 ? 'text-red-700' : ''}`}>{eur(bedrag)}</td>
+                </tr>
+              ))}
+              <tr className="font-semibold text-gray-900">
+                <td colSpan={3} className="pt-2">Deze factuur na correctie, inclusief BTW{verstuurd.length < gecorrigeerdDoor.length && ' (zonder concepten)'}</td>
+                <td className="pt-2 text-right tabular-nums">{eur(netto)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <article className="relative bg-white rounded-xl border border-gray-200 p-10 text-sm text-gray-800 print:border-0 print:p-0">
         {concept && (
@@ -88,7 +115,9 @@ export default async function InvoicePage({ params }) {
             <>
               <dt className="text-gray-500">Corrigeert</dt>
               <dd className="col-span-3">
-                {gecorrigeerd.map((g) => `${g.unit4Number ?? `CP001-${g.id}`} (${g.periodLabel})`).join(', ')}
+                {corrigeert.map(({ invoice: g }, n) => (
+                  <span key={g.id}>{n > 0 && ', '}<Link href={`/facturen/${g.id}`} className="text-blue-700 hover:underline print:text-inherit">{factuurNummer(g)}</Link> ({g.periodLabel})</span>
+                ))}
                 {invoice.correctie.index && (
                   <span className="block text-gray-500">
                     Reden: {invoice.correctie.index.reeks} {invoice.correctie.index.peiljaar} is vastgesteld op {fmtIndex(invoice.correctie.index.nieuw)}
@@ -98,7 +127,12 @@ export default async function InvoicePage({ params }) {
               </dd>
             </>
           )}
-          {original && (<><dt className="text-gray-500">Crediteert</dt><dd className="col-span-3">Factuur {original.unit4Number ?? `CP001-${original.id}`}</dd></>)}
+          {invoice.creditOfId && corrigeert.map(({ invoice: g }) => (
+            <Fragment key={g.id}>
+              <dt className="text-gray-500">Crediteert</dt>
+              <dd className="col-span-3">Factuur <Link href={`/facturen/${g.id}`} className="text-blue-700 hover:underline print:text-inherit">{factuurNummer(g)}</Link></dd>
+            </Fragment>
+          ))}
         </dl>
 
         <table className="mt-8 w-full">
@@ -113,7 +147,10 @@ export default async function InvoicePage({ params }) {
           <tbody>
             {invoice.lines.map((l, n) => (
               <tr key={n} className="border-b border-gray-100">
-                <td className="py-2 pr-4">{l.omschrijving}</td>
+                <td className="py-2 pr-4">
+                  {l.omschrijving}
+                  {nummerVan[l.factuurId ?? invoice.creditOfId] && <span className="block text-xs text-gray-500">Betreft factuur {nummerVan[l.factuurId ?? invoice.creditOfId]}</span>}
+                </td>
                 <td className="py-2 text-right tabular-nums">{eur(l.bedrag)}</td>
                 <td className="py-2 text-right tabular-nums">{l.btwPct}%</td>
                 <td className="py-2 text-right tabular-nums">{eur(l.btw)}</td>

@@ -62,6 +62,12 @@ export default function Unit4Client() {
   const hits = useMemo(() => (records ? searchRecords(records, search, unit4Schema) : []), [records, search])
   const selected = hits.find((h) => h.item.id === selectedId)?.item ?? hits[0]?.item
   const inv = selected?.payload.invoice
+  // Creditnota's en correcties verwijzen met onze referentie naar het origineel; Unit4 kent daar het eigen nummer bij
+  const nummers = useMemo(() => Object.fromEntries((records ?? []).map((r) => [r.externalId, r.number ?? r.externalId])), [records])
+  const verwijzingen = (i) => (i.creditOf ? [i.creditOf] : i.correction?.corrects ?? []).map((e) => nummers[e] ?? e)
+  const gecorrigeerdDoor = selected
+    ? records.filter((r) => r.payload.invoice.creditOf === selected.externalId || r.payload.invoice.correction?.corrects.includes(selected.externalId))
+    : []
   const open = records?.filter((r) => r.status === 'ontvangen').length ?? 0
 
   return (
@@ -110,6 +116,7 @@ export default function Unit4Client() {
                     <td className="px-4 py-2">
                       <span className="font-medium text-gray-800">{r.number ?? r.externalId}</span>
                       <span className="block text-xs text-gray-500">{r.payload.invoice.customer.name} · {r.payload.invoice.contract?.number} · {r.payload.invoice.period.label}</span>
+                      {verwijzingen(r.payload.invoice).length > 0 && <span className="block text-xs text-gray-700">{r.payload.invoice.totals.gross < 0 ? 'Creditnota' : 'Nabetaling'} op {verwijzingen(r.payload.invoice).join(', ')}</span>}
                       {notes.length > 0 && <span className="block text-xs text-emerald-700">{notes.join(' · ')}</span>}
                     </td>
                     <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${U4_STATUS[r.status]}`}>{r.status}</span></td>
@@ -124,10 +131,19 @@ export default function Unit4Client() {
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-gray-800">{selected.number ?? 'Nog niet geboekt'} · {inv.creditOf ? 'creditfactuur' : inv.type === 'belasting' ? 'belasting' : inv.correction ? (inv.correction.kind === 'credit-note' ? 'creditnota (correctie)' : 'nabetaling (correctie)') : 'contract'}</h2>
+                  <h2 className="text-sm font-semibold text-gray-800">{selected.number ?? 'Nog niet geboekt'} · {inv.creditOf ? 'creditfactuur' : inv.type === 'belasting' ? 'grondgebonden heffing' : inv.correction ? (inv.correction.kind === 'credit-note' ? 'creditnota (correctie)' : 'nabetaling (correctie)') : 'contract'}</h2>
                   <p className="text-xs text-gray-500">
-                    Bron {selected.externalId}{inv.creditOf && `, crediteert ${inv.creditOf}`}{inv.correction && `, corrigeert ${inv.correction.corrects.join(', ')}`} · factuurdatum {fmtDate(inv.invoiceDate)} · vervaldatum {fmtDate(inv.dueDate)}
+                    Bron {selected.externalId}{inv.contract?.number && ` · contract ${inv.contract.number}`} · factuurdatum {fmtDate(inv.invoiceDate)} · vervaldatum {fmtDate(inv.dueDate)}
                   </p>
+                  {verwijzingen(inv).length > 0 && <p className="text-xs text-gray-700">{inv.creditOf ? 'Crediteert' : 'Corrigeert'} factuur {verwijzingen(inv).join(', ')}</p>}
+                  {gecorrigeerdDoor.length > 0 && (
+                    <p className="text-xs text-gray-700">
+                      Gecorrigeerd door{' '}
+                      {gecorrigeerdDoor.map((r, n) => (
+                        <span key={r.id}>{n > 0 && ', '}<button type="button" onClick={() => { setSearch(''); setSelectedId(r.id) }} className="text-blue-700 hover:underline">{r.number ?? r.externalId}</button></span>
+                      ))}
+                    </p>
+                  )}
                   {selected.bookedAt && <p className="text-xs text-gray-500">Geboekt {fmtDate(selected.bookedAt)} door {selected.bookedBy}{selected.paidAt && ` · betaald ${fmtDate(selected.paidAt)}`}</p>}
                 </div>
                 <div className="flex gap-2">

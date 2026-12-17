@@ -24,7 +24,7 @@ export default function Nav({ demo = false }) {
       {link('/kaart', 'Kaart')}
       {link('/btw-codes', 'BTW Codes')}
       {link('/indexatie', 'Indexatie')}
-      {demo && link('/facturatie', 'Terugvorderen Grondgebonden Heffingen')}
+      {demo && link('/facturatie', 'Facturatie')}
       {demo && link('/unit4', 'Unit4 (simulatie)')}
       {demo && link('/koppelingen', 'Koppelingen')}
     </nav>

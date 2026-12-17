@@ -73,7 +73,7 @@ export async function globalSearch(query, { limit = 8 } = {}) {
     href: `/contracts/${n.contractId}`,
   })))
   if (demo) {
-    add('facturen', 'Terugvorderen Grondgebonden Heffingen: facturen', run(plain(invoices), query, invoiceSchema, limit, (i) => ({
+    add('facturen', 'Facturatie', run(plain(invoices), query, invoiceSchema, limit, (i) => ({
       id: i.id,
       title: `${i.unit4Number ?? `CP001-${i.id}`} · ${i.contractNumber}`,
       subtitle: [i.type === 'belasting' ? `${i.taxType} ${i.taxYear}` : i.periodLabel, i.status, eur(i.total)].filter(Boolean).join(' · '),
