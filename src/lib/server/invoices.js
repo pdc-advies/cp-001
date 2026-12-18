@@ -4,6 +4,7 @@ import { BELASTINGEN, BETAALTERMIJN_DAGEN, FREQUENTIES, buildInvoice, buildTaxIn
 import { ENDPOINTS, RICHTING, externalId, logMessage } from '@/lib/server/messages'
 import { receiveSalesInvoice } from '@/lib/server/unit4'
 import { indexKaart } from '@/lib/indexatie'
+import { CREDIT_REDENEN, nogTeCrediteren } from '@/lib/invoiceRelations'
 
 const indexen = async () => indexKaart(await prisma.indexCijfer.findMany())
 
@@ -39,7 +40,8 @@ async function basis(contract, user) {
 
 const overlappend = (contractId, period) =>
   prisma.invoice.findFirst({
-    where: { contractId, type: 'contract', periodStart: { lte: new Date(period.end) }, periodEnd: { gte: new Date(period.start) } },
+    // Een volledig gecrediteerde factuur telt niet meer: die periode kan opnieuw gefactureerd worden
+    where: { contractId, type: 'contract', credited: false, periodStart: { lte: new Date(period.end) }, periodEnd: { gte: new Date(period.start) } },
   })
 
 // Contractfactuur voor één periode van de frequentie op het contract
@@ -131,6 +133,86 @@ export async function createTaxInvoice(contract, body, user) {
   return { status: 201, body: invoice }
 }
 
+const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100
+
+// Handmatige creditnota op een geboekte contractfactuur: het hele bedrag of een deel, met reden en toelichting.
+// body: { volledig, bedrag (excl. BTW, bij een deel), categorie, toelichting }
+export async function createManualCredit(id, body, user) {
+  const origineel = await prisma.invoice.findFirst({ where: { id } })
+  if (!origineel) return fail(404, 'Factuur niet gevonden')
+  if (origineel.type !== 'contract' || origineel.creditOfId) return fail(400, 'Alleen een contractfactuur kan hier gecrediteerd worden')
+  if (!['geboekt', 'betaald'].includes(origineel.status)) return fail(400, 'Alleen een geboekte factuur wordt gecrediteerd; verwijder een concept anders')
+  if (origineel.credited) return fail(400, 'Deze factuur is al volledig gecrediteerd')
+  if (!CREDIT_REDENEN[body.categorie]) return fail(400, 'Kies een reden')
+  const toelichting = String(body.toelichting ?? '').trim()
+  if (!toelichting) return fail(400, 'Vul een toelichting in')
+
+  const contractFacturen = await prisma.invoice.findMany({ where: { contractId: origineel.contractId } })
+  const open = nogTeCrediteren(origineel, contractFacturen)
+  const volledig = Boolean(body.volledig)
+  if (volledig && open !== origineel.subtotal) return fail(400, 'Er is al een deel gecrediteerd of gecorrigeerd; crediteer het resterende bedrag als deel')
+  const bedrag = volledig ? origineel.subtotal : r2(Number(String(body.bedrag).replace(',', '.')))
+  if (!(bedrag > 0)) return fail(400, 'Vul een bedrag groter dan nul in')
+  if (bedrag > open) return fail(400, `Er staat nog ${open.toFixed(2).replace('.', ',')} euro excl. BTW open op deze factuur`)
+
+  const omschrijving = `Credit ${origineel.periodLabel}: ${CREDIT_REDENEN[body.categorie]}`
+  const regel = (l, b) => ({
+    code: 'CREDIT',
+    omschrijving: volledig ? `Credit: ${l.omschrijving}` : omschrijving,
+    grootboek: l.grootboek,
+    jaarbedrag: null,
+    bedrag: -b,
+    btwPct: l.btwPct ?? 0,
+    btw: r2((-b * (l.btwPct ?? 0)) / 100),
+    factuurId: origineel.id,
+    gefactureerd: origineel.subtotal,
+  })
+  const lines = volledig ? origineel.lines.map((l) => regel(l, l.bedrag)) : [regel(origineel.lines[0], bedrag)]
+  const subtotal = r2(lines.reduce((s, l) => s + l.bedrag, 0))
+  const vatAmount = r2(lines.reduce((s, l) => s + l.btw, 0))
+  const data = {
+    contractId: origineel.contractId,
+    type: 'correctie',
+    correctie: {
+      reden: 'handmatig',
+      handmatig: true,
+      soort: 'creditnota',
+      categorie: body.categorie,
+      toelichting,
+      volledig,
+      jaar: origineel.periodStart.getUTCFullYear(),
+      originelen: [origineel.id],
+      index: null,
+    },
+    contractNumber: origineel.contractNumber,
+    debiteurnummer: origineel.debiteurnummer,
+    customerName: origineel.customerName,
+    customerReference: origineel.customerReference,
+    frequency: origineel.frequency,
+    periodLabel: `Creditnota ${origineel.periodLabel}${volledig ? '' : ' (deel)'}`,
+    periodStart: origineel.periodStart,
+    periodEnd: origineel.periodEnd,
+    lines,
+    subtotal,
+    vatAmount,
+    total: r2(subtotal + vatAmount),
+    createdBy: user,
+  }
+  const notitie = prisma.contractNote.create({
+    data: {
+      contractId: origineel.contractId,
+      author: user,
+      text: `Creditnota (concept) op factuur ${origineel.unit4Number ?? `CP001-${origineel.id}`} ${origineel.periodLabel}: € ${bedrag.toFixed(2)} excl. BTW${volledig ? ', volledig' : ''}. Reden: ${CREDIT_REDENEN[body.categorie]}. ${toelichting}`,
+    },
+  })
+  const [credit] = await prisma.$transaction([
+    prisma.invoice.create({ data }),
+    notitie,
+    ...(volledig ? [prisma.invoice.update({ where: { id: origineel.id }, data: { credited: true } })] : []),
+  ])
+  return { status: 201, body: credit }
+}
+
 // Het bericht dat CP-001 naar Unit4 stuurt (POST /api/unit4/sales-invoices)
 export function salesInvoiceMessage(invoice, contract, { invoiceDate, dueDate }) {
   return {
@@ -153,6 +235,7 @@ export function salesInvoiceMessage(invoice, contract, { invoiceDate, dueDate })
       correction: invoice.type === 'correctie' && invoice.correctie
         ? {
             reason: invoice.correctie.reden,
+            ...(invoice.correctie.handmatig ? { manual: true, category: invoice.correctie.categorie, explanation: invoice.correctie.toelichting } : {}),
             kind: invoice.correctie.soort === 'nabetaling' ? 'additional-invoice' : 'credit-note',
             year: invoice.correctie.jaar,
             corrects: invoice.correctie.originelen.map(externalId),
@@ -194,7 +277,7 @@ export async function sendInvoice(id, user) {
     operation: invoice.creditOfId
       ? 'Creditfactuur verstuurd'
       : invoice.type === 'correctie'
-        ? (invoice.total < 0 ? 'Creditnota (correctie) verstuurd' : 'Nabetaling (correctie) verstuurd')
+        ? (invoice.correctie?.handmatig ? 'Creditnota (handmatig) verstuurd' : invoice.total < 0 ? 'Creditnota (correctie) verstuurd' : 'Nabetaling (correctie) verstuurd')
         : 'Factuur verstuurd',
     method: 'POST',
     endpoint: ENDPOINTS.salesInvoice,

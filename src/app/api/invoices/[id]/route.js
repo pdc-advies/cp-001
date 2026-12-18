@@ -27,7 +27,11 @@ export async function DELETE(request, { params }) {
     if (!invoice) return NextResponse.json({ error: 'Factuur niet gevonden' }, { status: 404 })
     if (invoice.status !== 'aangemaakt') return NextResponse.json({ error: 'Alleen een concept kan verwijderd worden' }, { status: 400 })
     if (invoice.creditOfId) return NextResponse.json({ error: 'Een creditfactuur kan niet verwijderd worden' }, { status: 400 })
-    await prisma.invoice.delete({ where: { id } })
+    // Een volledige handmatige creditnota markeerde het origineel als gecrediteerd: dat vervalt met het concept
+    const herstel = invoice.correctie?.handmatig && invoice.correctie.volledig
+      ? invoice.correctie.originelen.map((o) => prisma.invoice.update({ where: { id: o }, data: { credited: false } }))
+      : []
+    await prisma.$transaction([...herstel, prisma.invoice.delete({ where: { id } })])
     return new Response(null, { status: 204 })
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 })

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { FileText, Send, Trash2, ExternalLink } from 'lucide-react'
+import { FileText, FileMinus, Send, Trash2, ExternalLink } from 'lucide-react'
 import { BELASTINGEN, FREQUENTIES, berekenOZB, buildInvoice, buildTaxInvoice, contractLiepIn, jaarprijsVoor, periodsFor } from '@/lib/invoicing'
 import { indexTekst } from '@/lib/indexatie'
 import { BASISTARIEF, COEFFICIENTEN, berekenOV, opcentiemenVoorJaar } from '@/lib/onroerendeVoorheffing'
@@ -268,6 +268,11 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
                   </td>
                   <td className={`py-2 text-right tabular-nums ${i.total < 0 ? 'text-red-700' : ''}`}>{eur(i.total)}</td>
                   <td className="py-2 pl-2 text-right whitespace-nowrap">
+                    {i.type === 'contract' && !i.creditOfId && !i.credited && ['geboekt', 'betaald'].includes(i.status) && (
+                      <Link href={`/facturen/${i.id}#crediteren`} title="Crediteren" className="inline-flex p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md">
+                        <FileMinus className="w-4 h-4" />
+                      </Link>
+                    )}
                     {i.status === 'aangemaakt' && (
                       <>
                         <button onClick={() => act(`/api/invoices/${i.id}`, 'PATCH', { action: 'send' })} disabled={busy} title="Versturen naar Unit4" className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md disabled:opacity-40">
