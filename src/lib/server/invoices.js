@@ -47,6 +47,7 @@ const overlappend = (contractId, period) =>
 // Contractfactuur voor één periode van de frequentie op het contract
 export async function createContractInvoice(contract, year, index, user, runKey = null) {
   if (contract.status === 'draft') return fail(400, 'Een conceptcontract wordt niet gefactureerd')
+  if (contract.onHold) return fail(400, `De facturatie staat on hold${contract.onHoldReason ? `: ${contract.onHoldReason}` : ''}`)
   const period = periodsFor(contract.invoiceFrequency, Number(year))[Number(index)]
   if (!period) return fail(400, 'Geen factuurfrequentie op het contract, of ongeldige periode')
   const overlap = await overlappend(contract.id, period)
@@ -270,7 +271,14 @@ export async function sendInvoice(id, user) {
   const today = new Date()
   const dates = { invoiceDate: day(today), dueDate: day(new Date(today.getTime() + BETAALTERMIJN_DAGEN * 864e5)) }
   const message = salesInvoiceMessage(invoice, contract, dates)
-  const result = await receiveSalesInvoice(message)
+  let result
+  try {
+    result = await receiveSalesInvoice(message)
+  } catch (err) {
+    result = { status: 503, body: { error: `Unit4 niet bereikbaar: ${err.message}` } }
+  }
+  // Al ontvangen: de vorige poging kwam aan, alleen de bevestiging ging verloren. Dan telt hij als verstuurd.
+  const alOntvangen = result.status === 409
   await logMessage({
     invoiceId: invoice.id,
     direction: RICHTING.naarUnit4,
@@ -279,16 +287,21 @@ export async function sendInvoice(id, user) {
       : invoice.type === 'correctie'
         ? (invoice.correctie?.handmatig ? 'Creditnota (handmatig) verstuurd' : invoice.total < 0 ? 'Creditnota (correctie) verstuurd' : 'Nabetaling (correctie) verstuurd')
         : 'Factuur verstuurd',
+    ...(alOntvangen ? { operation: 'Opnieuw verstuurd: Unit4 had de factuur al' } : {}),
     method: 'POST',
     endpoint: ENDPOINTS.salesInvoice,
     payload: message,
     response: result.body,
     httpStatus: result.status,
   })
-  if (result.status !== 202) return fail(result.status, result.body.error)
+  if (result.status !== 202 && !alOntvangen) {
+    // Afgewezen of niet bereikbaar: de factuur blijft concept, met de reden erbij, en kan opnieuw verstuurd worden
+    await prisma.invoice.update({ where: { id }, data: { sendError: result.body?.error ?? `HTTP ${result.status}`, sendFailedAt: today } })
+    return fail(result.status, result.body?.error)
+  }
   const updated = await prisma.invoice.update({
     where: { id },
-    data: { status: 'verzonden', sentAt: today, invoiceDate: new Date(dates.invoiceDate), dueDate: new Date(dates.dueDate) },
+    data: { status: 'verzonden', sentAt: today, invoiceDate: new Date(dates.invoiceDate), dueDate: new Date(dates.dueDate), sendError: null, sendFailedAt: null },
   })
   return { status: 200, body: updated }
 }
@@ -307,6 +320,7 @@ export async function runPreview(frequency, year, index) {
     const overlap = await overlappend(c.id, period)
     if (overlap) Object.assign(row, { state: 'gefactureerd', reason: `Al gefactureerd: ${overlap.periodLabel}`, invoice: overlap })
     else if (c.status === 'draft') Object.assign(row, { state: 'overgeslagen', reason: 'Conceptcontract' })
+    else if (c.onHold) Object.assign(row, { state: 'overgeslagen', reason: `On hold${c.onHoldReason ? `: ${c.onHoldReason}` : ''}` })
     else {
       const result = buildInvoice(contractDates(c), period, btwCodes[c.btwCode], kaart)
       Object.assign(row, result.error ? { state: 'overgeslagen', reason: result.error } : { state: 'gereed', total: result.total, subtotal: result.subtotal })

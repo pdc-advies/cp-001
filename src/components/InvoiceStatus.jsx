@@ -7,16 +7,22 @@ export const STATUS = {
   verzonden: { label: 'Verzonden naar Unit4', className: 'bg-amber-50 text-amber-800' },
   geboekt: { label: 'Geboekt', className: 'bg-blue-50 text-blue-700' },
   betaald: { label: 'Betaald', className: 'bg-green-50 text-green-700' },
+  afgewezen: { label: 'Niet verstuurd: fout', className: 'bg-red-50 text-red-700' },
 }
+
+// Een concept waarvan de laatste verzending mislukte, telt als afgewezen
+export const invoiceStatus = (i) => (i.status === 'aangemaakt' && i.sendError ? 'afgewezen' : i.status)
 
 export const eur = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(v ?? 0)
 export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—')
 export const fmtDateTime = (d) =>
   new Date(d).toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-export function StatusBadge({ status }) {
-  const s = STATUS[status] ?? { label: status, className: 'bg-gray-100 text-gray-700' }
-  return <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${s.className}`}>{s.label}</span>
+export function StatusBadge({ status, invoice }) {
+  const key = invoice ? invoiceStatus(invoice) : status
+  const s = STATUS[key] ?? { label: key, className: 'bg-gray-100 text-gray-700' }
+  const title = key === 'afgewezen' ? `Unit4: ${invoice.sendError}` : undefined
+  return <span title={title} className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${s.className}`}>{s.label}</span>
 }
 
 export const invoiceKind = (i) =>

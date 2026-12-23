@@ -1,10 +1,21 @@
 import ExcelJS from 'exceljs'
 import { prisma } from '@/lib/prisma'
+import { landVan } from '@/lib/searchSchemas'
+import { resterend } from '@/lib/looptijd'
 
+// GET: alle contracten. POST { ids }: alleen de contracten die in de lijst staan (zoekopdracht en filters).
 export async function GET() {
-  const contracts = await prisma.contract.findMany({
-    orderBy: { id: 'asc' }
-  })
+  return excel(await prisma.contract.findMany({ orderBy: { id: 'asc' } }))
+}
+
+export async function POST(request) {
+  const { ids } = await request.json().catch(() => ({}))
+  if (!Array.isArray(ids)) return Response.json({ error: 'ids ontbreekt' }, { status: 400 })
+  const lijst = ids.map(Number).filter(Number.isInteger)
+  return excel(await prisma.contract.findMany({ where: { id: { in: lijst } }, orderBy: { id: 'asc' } }))
+}
+
+async function excel(contracts) {
 
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('Contracten')
@@ -22,7 +33,11 @@ export async function GET() {
     { header: 'Index', key: 'priceIndex', width: 12 },
     { header: 'Geïndexeerde prijs', key: 'indexedPrice', width: 20 },
     { header: 'Waarde', key: 'contractValue', width: 15 },
+    { header: 'Type', key: 'contractType', width: 18 },
+    { header: 'Land', key: 'land', width: 8 },
     { header: 'Status', key: 'status', width: 12 },
+    { header: 'Resterende looptijd', key: 'looptijd', width: 22 },
+    { header: 'On hold', key: 'onHold', width: 30 },
     { header: 'Notities', key: 'notes', width: 35 }
   ]
 
@@ -44,7 +59,11 @@ export async function GET() {
       priceIndex: c.priceIndex,
       indexedPrice,
       contractValue: c.contractValue,
+      contractType: c.contractType ?? '',
+      land: landVan(c),
       status: c.status,
+      looptijd: resterend(c.endDate)?.tekst ?? '',
+      onHold: c.onHold ? `Ja: ${c.onHoldReason ?? ''}` : '',
       notes: c.notes ?? ''
     })
   }

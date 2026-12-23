@@ -51,6 +51,11 @@ model Contract {
   // OZB (Nederland): voorbeeldberekening om een ontvangen aanslag mee te controleren
   wozWaarde               Float?  @map("woz_waarde")
   ozbTarief               Float?  @map("ozb_tarief")
+  // Facturatie tijdelijk stopgezet (bv. geschil of faillissement); de factuurrun slaat het contract over
+  onHold                  Boolean @default(false) @map("on_hold")
+  onHoldReason            String? @map("on_hold_reason")
+  // Waarom de factuurdatums afwijken van de contractdatums
+  invoiceDateReason       String? @map("invoice_date_reason")
   contractNotes  ContractNote[]
   invoices       Invoice[]
 
@@ -96,6 +101,9 @@ model Invoice {
   bookedAt       DateTime? @map("booked_at")
   bookedBy       String?   @map("booked_by")
   unit4Number    String?   @map("unit4_number")
+  // Laatste mislukte verzending naar Unit4; leeg na een geslaagde verzending
+  sendError      String?   @map("send_error")
+  sendFailedAt   DateTime? @map("send_failed_at")
 
   @@index([contractId])
   @@map("invoices")

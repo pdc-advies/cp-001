@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
 import BtwCodeSelect from './BtwCodeSelect'
 import CustomerPicker from './CustomerPicker'
+import { NUMMER_REGELS } from '@/lib/contractNumbering'
 
 const EMPTY_FORM = {
   contractNumber: '',
@@ -32,7 +33,8 @@ const EMPTY_FORM = {
   btwCode: '',
   invoiceRef: '',
   status: 'draft',
-  notes: ''
+  notes: '',
+  invoiceDateReason: ''
 }
 
 function Field({ label, required, children }) {
@@ -55,6 +57,16 @@ export default function ContractModal({ contract, customers = [], onClose, onSav
   const [btwCodes, setBtwCodes] = useState([])
   const [kiesKlant, setKiesKlant] = useState(false)
   const gekozenKlant = customers.find(c => c.debiteurnummer === form.debiteurnummer)
+  // Nummervoorstel per land: NL klantcode + volgnummer, BE jaar + code + volgnummer
+  const [nummer, setNummer] = useState({ land: 'NL', code: '', jaar: new Date().getFullYear(), melding: null })
+  const stelNummerVoor = async () => {
+    const q = new URLSearchParams({ land: nummer.land, code: nummer.code, jaar: nummer.jaar })
+    const res = await fetch(`/api/contracts/nummer?${q}`)
+    const d = await res.json()
+    if (!res.ok) return setNummer(n => ({ ...n, melding: d.error }))
+    setForm(f => ({ ...f, contractNumber: d.voorstel }))
+    setNummer(n => ({ ...n, melding: d.laatste ? `Laatste nummer in deze reeks: ${d.laatste}` : 'Eerste nummer in deze reeks' }))
+  }
 
   useEffect(() => {
     fetch('/api/btw-codes').then(r => (r.ok ? r.json() : [])).then(setBtwCodes).catch(() => {})
@@ -186,9 +198,22 @@ export default function ContractModal({ contract, customers = [], onClose, onSav
               required
               value={form.contractNumber}
               onChange={set('contractNumber')}
-              placeholder="CNT-2025-001"
+              placeholder={NUMMER_REGELS[nummer.land].voorbeeld}
               className={inputClass}
             />
+            {!contract && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <select value={nummer.land} onChange={e => setNummer(n => ({ ...n, land: e.target.value, melding: null }))} className="px-2 py-1 border border-gray-300 rounded-md bg-white">
+                  {Object.entries(NUMMER_REGELS).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
+                </select>
+                {nummer.land === 'BE' && (
+                  <input type="number" value={nummer.jaar} onChange={e => setNummer(n => ({ ...n, jaar: e.target.value }))} className="w-20 px-2 py-1 border border-gray-300 rounded-md" title="Jaar" />
+                )}
+                <input value={nummer.code} onChange={e => setNummer(n => ({ ...n, code: e.target.value.toUpperCase() }))} placeholder={nummer.land === 'NL' ? 'Klantcode' : 'Code'} title={NUMMER_REGELS[nummer.land].uitleg} className="w-24 px-2 py-1 border border-gray-300 rounded-md" />
+                <button type="button" onClick={stelNummerVoor} disabled={!nummer.code} className="px-2 py-1 text-blue-700 border border-blue-200 rounded-md hover:bg-blue-50 disabled:opacity-50">Volgend nummer</button>
+                {nummer.melding && <span className="w-full text-gray-500">{nummer.melding}</span>}
+              </div>
+            )}
           </Field>
           <Field label="Klant">
             <button
@@ -277,6 +302,13 @@ export default function ContractModal({ contract, customers = [], onClose, onSav
           <Field label="Afwijkende einddatum factuur">
             <input type="date" value={form.invoiceEndDate} onChange={set('invoiceEndDate')} className={inputClass} />
           </Field>
+          {(form.invoiceStartDate || form.invoiceEndDate) && (
+            <div className="col-span-2">
+              <Field label="Reden afwijkende factuurdatums" required>
+                <input type="text" required value={form.invoiceDateReason} onChange={set('invoiceDateReason')} placeholder="Bijv. huurvrije periode, later opgeleverd" className={inputClass} />
+              </Field>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 py-1">

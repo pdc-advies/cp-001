@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { contractFout, extraVelden } from '@/lib/server/contracts'
 
 export async function GET() {
   const contracts = await prisma.contract.findMany({
@@ -11,9 +12,12 @@ export async function GET() {
 export async function POST(request) {
   try {
     const body = await request.json()
+    const fout = await contractFout(body)
+    if (fout) return NextResponse.json({ error: fout }, { status: fout.includes('bestaat al') ? 409 : 400 })
     const contract = await prisma.contract.create({
       data: {
-        contractNumber: body.contractNumber,
+        ...extraVelden(body),
+        contractNumber: String(body.contractNumber).trim(),
         customerName: body.customerName,
         kostenplaats: body.kostenplaats ?? null,
         description: body.description ?? null,

@@ -65,7 +65,7 @@ function InvoiceTable({ invoices, totaal, relatie, concepten, onSend, busy, leeg
                   <Link href={`/contracts/${i.contractId}#facturatie`} className="font-medium text-blue-700 hover:underline">{i.contractNumber}</Link>
                   <span className="block text-xs text-gray-500">{i.customerName}</span>
                 </td>
-                <td className="px-4 py-2"><StatusBadge status={i.status} /></td>
+                <td className="px-4 py-2"><StatusBadge invoice={i} /></td>
                 <td className={`px-4 py-2 text-right tabular-nums ${i.total < 0 ? 'text-red-700' : ''}`}>{eur(i.total)}</td>
               </tr>
             ))}
@@ -271,7 +271,7 @@ export default function FactuurrunClient() {
                       </>
                     ) : '—'}
                   </td>
-                  <td className="px-4 py-2">{r.invoice ? <StatusBadge status={r.invoice.status} /> : '—'}
+                  <td className="px-4 py-2">{r.invoice ? <StatusBadge invoice={r.invoice} /> : '—'}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">{eur(r.invoice?.total ?? r.total)}</td>
                 </tr>

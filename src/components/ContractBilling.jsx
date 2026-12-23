@@ -137,11 +137,24 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
               {preview?.error ? (
                 <p className="text-xs text-amber-700">{preview.error}.</p>
               ) : (
-                <Row label={`${period.label}, inclusief BTW${preview.factor < 1 ? ` (pro rata ${Math.round(preview.factor * 100)}%)` : ''}`} value={eur(preview.total)} strong />
+                <>
+                  <Row label={`${period.label}, inclusief BTW`} value={eur(preview.total)} strong />
+                  {preview.naRato && (
+                    <p className="text-xs text-gray-500">
+                      Naar rato: {preview.naRato.dagen} van {preview.naRato.periodeDagen} dagen ({fmtDate(preview.naRato.van)} t/m {fmtDate(preview.naRato.tot)}), factor {preview.naRato.factor.toLocaleString('nl-NL')}.
+                      {contract.invoiceDateReason && ` Afwijkende factuurdatums: ${contract.invoiceDateReason}.`}
+                    </p>
+                  )}
+                </>
+              )}
+              {contract.onHold && (
+                <p className="px-3 py-2 rounded-lg bg-red-50 text-xs text-red-700">
+                  Facturatie on hold{contract.onHoldReason && `: ${contract.onHoldReason}`}. Er worden geen contractfacturen gemaakt; zet on hold uit bij Identificatie.
+                </p>
               )}
               <button
                 onClick={() => act('/api/invoices', 'POST', { contractId: contract.id, year, index: period.index })}
-                disabled={busy || Boolean(preview?.error) || contract.status === 'draft'}
+                disabled={busy || Boolean(preview?.error) || contract.status === 'draft' || contract.onHold}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
               >
                 <FileText className="w-4 h-4" />
@@ -261,7 +274,7 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
                   <td className="py-2"><Link href={`/facturen/${i.id}`} className="text-blue-700 hover:underline">{i.periodLabel}</Link>
                     <InvoiceRelations relatie={relatie(i.id)} />
                   </td>
-                  <td className="py-2"><StatusBadge status={i.status} />{i.credited && <span className="ml-1 text-xs text-gray-400">gecrediteerd</span>}</td>
+                  <td className="py-2"><StatusBadge invoice={i} />{i.credited && <span className="ml-1 text-xs text-gray-400">gecrediteerd</span>}</td>
                   <td className="py-2">
                     <InvoiceNumber invoice={i} />
                     {i.dueDate && i.status !== 'betaald' && i.total >= 0 && <span className="block text-xs text-gray-500">vervalt {fmtDate(i.dueDate)}</span>}
