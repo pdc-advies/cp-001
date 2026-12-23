@@ -7,6 +7,7 @@ import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
 import { contractSchema, landVan } from '@/lib/searchSchemas'
 import { annualPrice } from '@/lib/invoicing'
+import { AFLOPEND_MAANDEN, loptAf, resterend } from '@/lib/looptijd'
 
 const STATUS_CONFIG = {
   active: {
@@ -97,7 +98,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
     const list = []
     for (const { item, notes: n } of searchRecords(searchable, search, contractSchema)) {
       const c = item._contract
-      if (statusFilter !== 'all' && c.status !== statusFilter) continue
+      if (statusFilter === 'aflopend' ? !loptAf(c) : statusFilter === 'onhold' ? !c.onHold : statusFilter !== 'all' && c.status !== statusFilter) continue
       if (typeFilter !== 'all' && c.contractType !== typeFilter) continue
       if (landFilter !== 'all' && !landVan(c).split('+').includes(landFilter)) continue
       if (n.length) notes[c.id] = n
@@ -204,6 +205,30 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
   const activeContracts = contracts.filter(c => c.status === 'active' && inLand(c))
   const totalValue = activeContracts.reduce((sum, c) => sum + (annualPrice(c) || 0), 0)
   const draftCount = contracts.filter(c => c.status === 'draft' && inLand(c)).length
+  const aflopendCount = contracts.filter(c => loptAf(c) && inLand(c)).length
+  const onHoldCount = contracts.filter(c => c.onHold).length
+
+  // Exporteert precies wat er in de lijst staat (zoekopdracht en filters)
+  const [exporting, setExporting] = useState(false)
+  const exportExcel = async () => {
+    setExporting(true)
+    try {
+      const res = await fetch('/api/contracts/export/excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: filtered.map(c => c.id) }),
+      })
+      if (!res.ok) throw new Error('Export mislukt')
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filtered.length === contracts.length ? 'contracten.xlsx' : `contracten-selectie-${filtered.length}.xlsx`
+      a.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      setExporting(false)
+    }
+  }
   const landLabel = { all: '', NL: ' · Nederland', BE: ' · België' }[landFilter]
   const split = useMemo(() => {
     const s = { NL: 0, BE: 0, geen: 0 }
@@ -230,7 +255,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 px-5 py-4">
           <p className="text-sm text-gray-500">Actieve contracten{landLabel}</p>
           <p className="text-3xl font-bold text-gray-900 mt-1">{activeContracts.length}</p>
@@ -256,6 +281,15 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           <p className="text-sm text-gray-500">Concepten{landLabel}</p>
           <p className="text-3xl font-bold text-gray-900 mt-1">{draftCount}</p>
         </div>
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'aflopend' ? 'all' : 'aflopend')}
+          className={`text-left bg-white rounded-xl border px-5 py-4 hover:border-amber-300 ${statusFilter === 'aflopend' ? 'border-amber-400 ring-1 ring-amber-300' : 'border-gray-200'}`}
+        >
+          <p className="text-sm text-gray-500">Lopen af binnen {AFLOPEND_MAANDEN} maanden{landLabel}</p>
+          <p className="text-3xl font-bold text-amber-700 mt-1">{aflopendCount}</p>
+          <p className="mt-1 text-xs text-gray-500">{statusFilter === 'aflopend' ? 'Toon alle contracten' : 'Toon deze contracten'}</p>
+        </button>
       </div>
 
       <div className="flex flex-wrap items-start gap-3 mb-4">
@@ -276,6 +310,8 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           <option value="active">Actief</option>
           <option value="expired">Verlopen</option>
           <option value="draft">Concept</option>
+          <option value="aflopend">Loopt af binnen {AFLOPEND_MAANDEN} maanden</option>
+          <option value="onhold">Facturatie on hold ({onHoldCount})</option>
         </select>
         {contractTypes.length > 0 && (
           <select
@@ -297,13 +333,16 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           <option value="NL">Nederland ({landCounts.NL})</option>
           <option value="BE">België ({landCounts.BE})</option>
         </select>
-        <a
-          href="/api/contracts/export/excel"
-          className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+        <button
+          type="button"
+          onClick={exportExcel}
+          disabled={exporting || filtered.length === 0}
+          title="Exporteert de contracten die nu in de lijst staan"
+          className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition-colors"
         >
           <Download className="w-4 h-4" />
-          Export Excel
-        </a>
+          {exporting ? 'Exporteren…' : filtered.length === contracts.length ? 'Export Excel' : `Export Excel (${filtered.length})`}
+        </button>
         <a
           href="/api/contracts/export/unit4"
           className="inline-flex items-center gap-2 px-3 py-2 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
@@ -455,9 +494,18 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
                       </td>
                       <td className="px-4 py-2.5">
                         <StatusBadge status={contract.status} />
+                        {contract.onHold && (
+                          <span title={contract.onHoldReason || ''} className="ml-1 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20">On hold</span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">{formatDate(contract.startDate)}</td>
-                      <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">{formatDate(contract.endDate)}</td>
+                      <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">
+                        {formatDate(contract.endDate)}
+                        {contract.status === 'active' && (() => {
+                          const r = resterend(contract.endDate)
+                          return r && !r.verlopen && <span className={`block text-xs ${r.maanden < AFLOPEND_MAANDEN ? 'text-amber-700' : 'text-gray-400'}`}>{r.tekst}</span>
+                        })()}
+                      </td>
                       <td className="px-4 py-2.5 text-right text-gray-600 whitespace-nowrap">
                         {contract.m2 != null
                           ? new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 0 }).format(contract.m2)

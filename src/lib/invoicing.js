@@ -56,15 +56,18 @@ export function periodsFor(frequency, year) {
   })
 }
 
-// Deel van de periode dat binnen de looptijd valt: 1 = hele periode, 0 = erbuiten
-function looptijdFactor(c, period) {
+// Deel van de periode dat binnen de looptijd valt: factor 1 = hele periode, 0 = erbuiten
+export function looptijdDeel(c, period) {
   const start = c.invoiceStartDate || c.startDate
   const end = c.invoiceEndDate || c.endDate
   const van = Math.max(dagNummer(period.start), start ? dagNummer(start) : -Infinity)
   const tot = Math.min(dagNummer(period.end), end ? dagNummer(end) : Infinity)
-  const dagen = dagNummer(period.end) - dagNummer(period.start) + 1
-  return Math.max(0, tot - van + 1) / dagen
+  const periodeDagen = dagNummer(period.end) - dagNummer(period.start) + 1
+  const dagen = Math.max(0, tot - van + 1)
+  const datum = (n) => iso(new Date(n * DAG_MS))
+  return { factor: dagen / periodeDagen, dagen, periodeDagen, van: dagen ? datum(van) : null, tot: dagen ? datum(tot) : null }
 }
+const nlDatum = (s) => s.split('-').reverse().join('-')
 
 // Het deel van het jaarbedrag voor deze periode; de centen lopen op zodat alle perioden samen exact het jaarbedrag zijn
 const periodeDeel = (jaarbedrag, { index, n }) => round2((jaarbedrag * (index + 1)) / n) - round2((jaarbedrag * index) / n)
@@ -90,7 +93,8 @@ export function buildInvoice(c, period, btwPercentage, indexen = null) {
   if (prijs.error) return { error: prijs.error }
   const { jaarprijs, index } = prijs
   if (jaarprijs == null) return { error: 'Geen oppervlakte en prijs per m² ingevuld' }
-  const factor = looptijdFactor(c, period)
+  const deel = looptijdDeel(c, period)
+  const { factor } = deel
   if (factor === 0) return { error: `${period.label} valt buiten de looptijd van het contract` }
 
   const btwPct = Number(btwPercentage) || 0
@@ -109,7 +113,10 @@ export function buildInvoice(c, period, btwPercentage, indexen = null) {
     jaarprijs,
     index: index && { reeks: index.reeks, peiljaar: index.peiljaar, waarde: index.waarde, status: index.status, basisJaar: index.basisJaar, basisWaarde: index.basisWaarde, basisprijs: index.basisprijs },
   }
-  const lines = [{ ...regel('CONTRACT', `${c.contractType || 'Contract'} ${period.label}: ${berekening}`, c.grootboekNieuw || REKENINGEN.omzet, jaarprijs), grondslag }]
+  // Een deel van de periode: hoeveel dagen, van wanneer tot wanneer, zodat de klant de berekening kan volgen
+  const naRato = factor < 1 ? { dagen: deel.dagen, periodeDagen: deel.periodeDagen, van: deel.van, tot: deel.tot, factor: Math.round(factor * 10000) / 10000 } : null
+  const rato = naRato ? ` · naar rato ${naRato.dagen}/${naRato.periodeDagen} dagen (${nlDatum(naRato.van)} t/m ${nlDatum(naRato.tot)})` : ''
+  const lines = [{ ...regel('CONTRACT', `${c.contractType || 'Contract'} ${period.label}: ${berekening}${rato}`, c.grootboekNieuw || REKENINGEN.omzet, jaarprijs), grondslag, ...(naRato ? { naRato } : {}) }]
 
   const subtotal = round2(lines.reduce((s, l) => s + l.bedrag, 0))
   const vatAmount = round2(lines.reduce((s, l) => s + l.btw, 0))
@@ -119,6 +126,7 @@ export function buildInvoice(c, period, btwPercentage, indexen = null) {
     index,
     grondslag,
     factor,
+    naRato,
     referentie: referentie(c, period),
     subtotal,
     vatAmount,

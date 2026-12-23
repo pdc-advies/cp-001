@@ -12,6 +12,7 @@ import { parseKadastrale } from '@/lib/kadastrale'
 import Link from 'next/link'
 import { formuleControle, geindexeerdePrijs, indexKaart, indexTekst } from '@/lib/indexatie'
 import opcentiemen from '@/lib/opcentiemen.json'
+import { resterend } from '@/lib/looptijd'
 
 const inputClass = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 const labelClass = 'block text-xs font-medium text-gray-500 mb-1'
@@ -80,7 +81,22 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
     ozbTarief: contract.ozbTarief ?? '',
     vervolgStatus: contract.vervolgStatus ?? '',
     gereserveerdVoor: contract.gereserveerdVoor ?? '',
+    onHold: contract.onHold ?? false,
+    onHoldReason: contract.onHoldReason ?? '',
+    invoiceDateReason: contract.invoiceDateReason ?? '',
   })
+  const [nummerBezet, setNummerBezet] = useState(null)
+
+  // Bestaat het nummer al bij een ander contract? Wordt bij opslaan ook op de server gecontroleerd.
+  const controleerNummer = async () => {
+    const n = form.contractNumber.trim()
+    if (!n || n === contract.contractNumber) return setNummerBezet(null)
+    const res = await fetch(`/api/contracts/nummer?controleer=${encodeURIComponent(n)}&behalve=${contract.id}`)
+    if (res.ok) setNummerBezet((await res.json()).bestaat ? n : null)
+  }
+  const afwijkendeDatums = Boolean(form.invoiceStartDate || form.invoiceEndDate)
+  const datumsGewijzigd = form.invoiceStartDate !== (contract.invoiceStartDate ?? '') || form.invoiceEndDate !== (contract.invoiceEndDate ?? '')
+  const looptijd = resterend(form.endDate)
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -110,6 +126,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
 
   const handleSubmit = async e => {
     e.preventDefault()
+    if (form.onHold && !form.onHoldReason.trim()) return setError('Vul de reden in waarom de facturatie on hold staat')
+    if (afwijkendeDatums && datumsGewijzigd && !form.invoiceDateReason.trim()) return setError('Vul de reden in voor de afwijkende factuurdatums')
     setSaving(true)
     setError(null)
     try {
@@ -217,7 +235,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
         <Section title="Identificatie">
           <div className="grid grid-cols-3 gap-4">
             <Field label="Entity code">
-              <input type="text" value={form.contractNumber} onChange={set('contractNumber')} className={inputClass} />
+              <input type="text" value={form.contractNumber} onChange={e => { set('contractNumber')(e); setNummerBezet(null) }} onBlur={controleerNummer} className={`${inputClass} ${nummerBezet ? 'border-red-400' : ''}`} />
+              {nummerBezet && <p className="mt-1 text-xs text-red-700">{nummerBezet} bestaat al bij een ander contract</p>}
             </Field>
             <Field label="Type contract">
               <input type="text" value={form.contractType} onChange={set('contractType')} placeholder="Erfpacht, Huur…" className={inputClass} />
@@ -229,6 +248,20 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
                 <option value="expired">Verlopen</option>
               </select>
             </Field>
+          </div>
+          <div className="grid grid-cols-3 gap-4 items-start">
+            <label className="flex items-center gap-2 text-sm text-gray-700 pt-1">
+              <input type="checkbox" checked={form.onHold} onChange={setCheck('onHold')} />
+              Facturatie on hold
+            </label>
+            {form.onHold && (
+              <div className="col-span-2">
+                <Field label="Reden (verplicht)">
+                  <input type="text" value={form.onHoldReason} onChange={set('onHoldReason')} placeholder="Bijv. geschil over de oppervlakte, faillissement" className={inputClass} />
+                </Field>
+                <p className="mt-1 text-xs text-amber-700">De factuurrun slaat dit contract over zolang het on hold staat.</p>
+              </div>
+            )}
           </div>
           {isVerlopen(form) && (
             <div className="grid grid-cols-3 gap-4 items-start">
@@ -308,6 +341,11 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
             </Field>
             <Field label="Einddatum contract">
               <input type="date" value={form.endDate} onChange={set('endDate')} className={inputClass} />
+              {looptijd && (
+                <p className={`mt-1 text-xs ${looptijd.verlopen ? 'text-gray-500' : looptijd.maanden < 6 ? 'text-amber-700' : 'text-gray-500'}`}>
+                  Resterende looptijd: {looptijd.tekst}
+                </p>
+              )}
             </Field>
             <Field label="Afwijkende ingangsdatum factuur">
               <input type="date" value={form.invoiceStartDate} onChange={set('invoiceStartDate')} className={inputClass} />
@@ -315,6 +353,13 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
             <Field label="Afwijkende einddatum factuur">
               <input type="date" value={form.invoiceEndDate} onChange={set('invoiceEndDate')} className={inputClass} />
             </Field>
+            {afwijkendeDatums && (
+              <div className="col-span-2">
+                <Field label={`Reden afwijkende factuurdatums${datumsGewijzigd ? ' (verplicht)' : ''}`}>
+                  <input type="text" value={form.invoiceDateReason} onChange={set('invoiceDateReason')} placeholder="Bijv. huurvrije periode, later opgeleverd" className={inputClass} />
+                </Field>
+              </div>
+            )}
           </div>
         </Section>
 

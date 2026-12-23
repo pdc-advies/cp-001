@@ -53,10 +53,16 @@ export default async function InvoicePage({ params }) {
           <p className="text-sm text-gray-500">{invoice.contractNumber} · {invoice.periodLabel}</p>
         </div>
         <span className="ml-auto flex items-center gap-3">
-          <StatusBadge status={invoice.status} />
+          <StatusBadge invoice={invoice} />
           <PrintButton />
         </span>
       </div>
+
+      {invoice.status === 'aangemaakt' && invoice.sendError && (
+        <p className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 print:hidden">
+          Versturen naar Unit4 mislukte op {fmtDate(invoice.sendFailedAt)}: {invoice.sendError}. De factuur is nog een concept en kan opnieuw verstuurd worden vanaf het contract of de pagina Facturatie.
+        </p>
+      )}
 
       {gecorrigeerdDoor.length > 0 && (
         <section className="bg-white rounded-xl border border-gray-200 p-5 print:hidden">
@@ -67,7 +73,7 @@ export default async function InvoicePage({ params }) {
                 <tr key={c.id} className="border-b border-gray-100">
                   <td className="py-2 pr-3"><Link href={`/facturen/${c.id}`} className="font-medium text-blue-700 hover:underline">{factuurNummer(c)}</Link></td>
                   <td className="py-2 pr-3 text-gray-600">{invoiceKind(c)}</td>
-                  <td className="py-2 pr-3"><StatusBadge status={c.status} /></td>
+                  <td className="py-2 pr-3"><StatusBadge invoice={c} /></td>
                   <td className={`py-2 text-right tabular-nums ${bedrag < 0 ? 'text-red-700' : ''}`}>{eur(bedrag)}</td>
                 </tr>
               ))}
