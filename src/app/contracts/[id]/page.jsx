@@ -24,6 +24,8 @@ export default async function ContractEditPage({ params, searchParams }) {
   } catch {}
 
   if (!contract) notFound()
+  // Contractproces bij dit contract: een aanvraag uit het portaal, of een CRM-deal (simulatie) die dit contract opleverde
+  const proces = await prisma.contractProces.findFirst({ where: { OR: [{ contractId: contract.id }, { deal: { contractId: contract.id } }] }, select: { id: true, stap: true } }).catch(() => null)
 
   const serialized = {
     ...contract,
@@ -35,5 +37,5 @@ export default async function ContractEditPage({ params, searchParams }) {
     updatedAt: contract.updatedAt.toISOString(),
   }
 
-  return <ContractEditForm contract={serialized} customers={customers} btwCodes={btwCodes} indexCijfers={indexCijfers} returnTo={returnTo} demo={isDemo()} />
+  return <ContractEditForm contract={serialized} customers={customers} btwCodes={btwCodes} indexCijfers={indexCijfers} returnTo={returnTo} demo={isDemo()} proces={proces} />
 }

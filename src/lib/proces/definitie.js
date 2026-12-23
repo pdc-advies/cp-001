@@ -108,11 +108,11 @@ export const NOG_TE_BESPREKEN = [
 
 // Inschatting MVP en iteraties (Scrum): voorstel om te bespreken, geen besluit
 export const BACKLOG = [
-  { id: 'PROC-01', titel: 'Processtap en eigenaar (afdeling) per contract zichtbaar', moscow: 'Must', iteratie: 'MVP', waarom: 'Basis om te zien waar een contract staat; geen koppelingen nodig.' },
-  { id: 'PROC-02', titel: 'Werkvoorraad per afdeling (Commercie, Legal, Finance)', moscow: 'Must', iteratie: 'MVP', waarom: 'Vervangt mail en Excel-lijstjes; taken op rol, niet op persoon.' },
-  { id: 'PROC-03', titel: 'Verplichte gegevens per stap (randvoorwaarde)', moscow: 'Must', iteratie: 'MVP', waarom: 'Zonder volledige gegevens geen overdracht; voorkomt terugsturen.' },
-  { id: 'PROC-04', titel: 'E-mailmelding bij overdracht naar de volgende afdeling', moscow: 'Must', iteratie: 'MVP', waarom: 'Eenvoudig te bouwen, direct merkbaar.' },
-  { id: 'PROC-05', titel: 'Contract actief zetten met contractnummer na Finance', moscow: 'Must', iteratie: 'MVP', waarom: 'Sluit aan op wat het portaal al kan (nummering, facturatie).' },
+  { id: 'PROC-01', status: 'gebouwd', titel: 'Processtap en eigenaar (afdeling) per contract zichtbaar', moscow: 'Must', iteratie: 'MVP', waarom: 'Basis om te zien waar een contract staat; geen koppelingen nodig.' },
+  { id: 'PROC-02', status: 'gebouwd', titel: 'Werkvoorraad per afdeling (Commercie, Legal, Finance)', moscow: 'Must', iteratie: 'MVP', waarom: 'Vervangt mail en Excel-lijstjes; taken op rol, niet op persoon.' },
+  { id: 'PROC-03', status: 'gebouwd', titel: 'Verplichte gegevens per stap (randvoorwaarde)', moscow: 'Must', iteratie: 'MVP', waarom: 'Zonder volledige gegevens geen overdracht; voorkomt terugsturen.' },
+  { id: 'PROC-04', status: 'gebouwd', titel: 'E-mailmelding bij overdracht naar de volgende afdeling', moscow: 'Must', iteratie: 'MVP', waarom: 'Eenvoudig te bouwen, direct merkbaar.' },
+  { id: 'PROC-05', status: 'gebouwd', titel: 'Contract actief zetten met contractnummer na Finance', moscow: 'Must', iteratie: 'MVP', waarom: 'Sluit aan op wat het portaal al kan (nummering, facturatie).' },
   { id: 'PROC-06', titel: 'CRM-koppeling: deal → contractaanvraag; nummer en link terug naar CRM', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Vraagt toegang tot Dynamics 365 en afspraken over de bron per gegeven.' },
   { id: 'PROC-07', titel: 'Termijnen T1–T7 met herinnering en escalatie', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Termijnen en leidinggevenden zijn nog niet vastgesteld.' },
   { id: 'PROC-08', titel: 'Meldingen in Teams', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Vraagt een Teams-koppeling; e-mail volstaat voor de MVP.' },
@@ -127,6 +127,23 @@ export const FACTUURPERIODES = ['Maand', 'Kwartaal', 'Jaar']
 
 // Openstaande taak per rol: de huidige stap, behalve automatische stappen en het einde
 export const isTaak = (stap) => STAPPEN[stap] && !STAPPEN[stap].einde && STAPPEN[stap].rol !== 'portaal'
+
+// Contractaanvraag in het portaal: verplichte gegevens op het conceptcontract (randvoorwaarde voor Legal)
+export const CONTRACT_AANVRAAG_VELDEN = {
+  customerName: 'Klant',
+  description: 'Omschrijving',
+  kadastrale: 'Kadastrale notatie / locatie',
+  contractType: 'Type contract',
+  m2: 'Oppervlakte (m²)',
+  prijs: 'Jaarprijs per m² of vaste jaarprijs',
+  startDate: 'Startdatum',
+  endDate: 'Einddatum',
+}
+const leeg = (v) => v == null || String(v).trim() === ''
+export const ontbrekendeContractVelden = (c) =>
+  Object.entries(CONTRACT_AANVRAAG_VELDEN)
+    .filter(([k]) => (k === 'prijs' ? (c.fixedPrice ? leeg(c.contractValue) : leeg(c.pricePerM2)) : k === 'm2' ? !c.fixedPrice && leeg(c.m2) : leeg(c[k])))
+    .map(([, l]) => l)
 
 export const ontbrekendeAanvraagVelden = (deal) =>
   Object.entries(AANVRAAG_VELDEN).filter(([k]) => deal[k] == null || String(deal[k]).trim() === '').map(([, l]) => l)

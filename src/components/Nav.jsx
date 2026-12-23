@@ -29,7 +29,7 @@ export default function Nav({ demo = false }) {
       {demo && link('/unit4', 'Unit4', true)}
       {demo && link('/koppelingen', 'Koppelingen')}
       {demo && link('/crm', 'CRM', true)}
-      {demo && link('/proces', 'Contractproces')}
+      {link('/proces', 'Contractproces')}
       {link('/requirements', 'Requirements')}
     </nav>
   )

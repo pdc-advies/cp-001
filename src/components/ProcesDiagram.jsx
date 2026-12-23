@@ -6,7 +6,7 @@ const KOLOMMEN = Math.max(...Object.values(STAPPEN).map((s) => s.kolom))
 
 // Swimlane-weergave van het BPMN-schema: banen per afdeling, stappen op volgorde van links naar rechts.
 // huidig: stap waar het proces nu staat; bezocht: stappen die al doorlopen zijn
-export default function ProcesDiagram({ huidig = null, bezocht = [], handtekening = null }) {
+export default function ProcesDiagram({ huidig = null, bezocht = [], handtekening = null, zonderCrm = false }) {
   const gezien = new Set(bezocht)
   const klaar = huidig === 'afgerond'
   const toestand = (key) => {
@@ -14,6 +14,8 @@ export default function ProcesDiagram({ huidig = null, bezocht = [], handtekenin
     if (gezien.has(key) || (klaar && key === 'afgerond')) return 'klaar'
     // Na de keuze voor de soort ondertekening valt de andere route af
     if (handtekening && (key === 'docusign' || key === 'notaris') && key !== handtekening) return 'vervalt'
+    // Contractaanvraag in het portaal: de CRM-stappen doen (nog) niet mee
+    if (zonderCrm && (key === 'onderhandelen' || key === 'crmlink')) return 'vervalt'
     return 'open'
   }
   const stijl = {
