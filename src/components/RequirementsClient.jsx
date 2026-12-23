@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useUrlQuery } from './SmartSearch'
 import Link from 'next/link'
 import { ExternalLink } from 'lucide-react'
 import { STATUS_LABELS } from '@/lib/requirements'
@@ -26,7 +27,11 @@ export default function RequirementsClient({ stories }) {
   const [view, setView] = useState('story')
   const [status, setStatus] = useState('gebouwd')
   const [thema, setThema] = useState('all')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useUrlQuery()
+  // Link met ?q=CP-264 (bv. vanuit het contractproces): toon de story ook als die nog niet gebouwd is
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('q')) setStatus('all')
+  }, [])
 
   const themas = useMemo(() => [...new Set(stories.map((s) => s.thema))], [stories])
   const telling = useMemo(() => {

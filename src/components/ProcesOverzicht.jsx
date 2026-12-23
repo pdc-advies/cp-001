@@ -1,0 +1,228 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { Info, Mail, Bell, AlertTriangle, CircleAlert, Building2 } from 'lucide-react'
+import ProcesDiagram from './ProcesDiagram'
+import { STATUS_LABELS } from '@/lib/requirements'
+import { BACKLOG, NOG_TE_BESPREKEN, PROCESEISEN, ROLLEN, STAPPEN, isTaak } from '@/lib/proces/definitie'
+
+const DELEN = [
+  ['werk', 'Werkvoorraad per afdeling'],
+  ['meldingen', 'Meldingen'],
+  ['alle', 'Alle processen'],
+  ['schema', 'Processchema'],
+  ['dekking', 'Dekking requirements'],
+  ['backlog', 'Backlog en MVP'],
+  ['vragen', 'Nog te bespreken'],
+]
+const tijd = (s) => new Date(s).toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const ICON = { melding: [Mail, 'text-orange-500'], herinnering: [Bell, 'text-amber-600'], escalatie: [AlertTriangle, 'text-red-600'] }
+
+function Badge({ status }) {
+  const s = STATUS_LABELS[status] ?? STATUS_LABELS.niet
+  return <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] ring-1 ring-inset whitespace-nowrap ${s.className}`}>{s.label}</span>
+}
+
+export default function ProcesOverzicht({ processen, meldingen, requirements }) {
+  const [deel, setDeel] = useState('werk')
+  const [rol, setRol] = useState('all')
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get('deel')
+    if (DELEN.some(([k]) => k === d)) setDeel(d)
+  }, [])
+  const kies = (d) => {
+    setDeel(d)
+    const url = new URL(window.location.href)
+    url.searchParams.set('deel', d)
+    window.history.replaceState(window.history.state, '', url)
+  }
+
+  const reqMap = useMemo(() => Object.fromEntries(requirements.map((r) => [r.id, r])), [requirements])
+  const gebruikt = useMemo(() => new Set([...Object.values(STAPPEN), ...PROCESEISEN].flatMap((s) => s.requirements)), [])
+  const nietGeraakt = requirements.filter((r) => ['Levenscyclus', 'Relaties & integratie'].includes(r.thema) && !gebruikt.has(r.id))
+  const zonder = [...Object.values(STAPPEN).filter((s) => !s.einde), ...PROCESEISEN].filter((s) => !s.requirements.length)
+
+  const ReqLijst = ({ ids }) => ids.length ? (
+    <ul className="space-y-1">
+      {ids.map((id) => (
+        <li key={id} className="flex items-start gap-2">
+          <Link href={`/requirements?q=${encodeURIComponent(id)}`} className="font-mono text-xs text-blue-700 hover:underline whitespace-nowrap">{id}</Link>
+          <span className="text-xs text-gray-700">{reqMap[id]?.titel ?? 'onbekende story'}</span>
+          {reqMap[id] && <Badge status={reqMap[id].status} />}
+        </li>
+      ))}
+    </ul>
+  ) : <span className="inline-flex items-center gap-1 text-xs font-medium text-red-700"><CircleAlert className="w-3.5 h-3.5" /> Geen requirement — mogelijk ontbrekend in het PVE</span>
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Contractproces <span className="text-sm font-normal text-gray-500">(simulatie)</span></h1>
+          <p className="text-sm text-gray-500">Van onderhandeling tot facturatie, volgens het BPMN-schema. Taken staan op naam van een afdeling of rol, nooit van een persoon.</p>
+        </div>
+        <Link href="/crm" className="ml-auto inline-flex items-center gap-2 rounded-lg bg-[#1f2b4d] px-4 py-2 text-sm text-white hover:opacity-90"><Building2 className="w-4 h-4" /> Start in CRM (simulatie)</Link>
+      </div>
+
+      <div className="flex gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        <Info className="w-4 h-4 mt-0.5 shrink-0" />
+        <p><strong>Randvoorwaarde:</strong> dit proces werkt alleen met juiste en volledige informatie in CRM. In de simulatie kan een aanvraag pas naar Legal als alle verplichte velden in CRM zijn ingevuld.</p>
+      </div>
+
+      <div className="flex flex-wrap gap-1 border-b border-gray-200">
+        {DELEN.map(([k, l]) => (
+          <button key={k} onClick={() => kies(k)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${deel === k ? 'border-blue-600 text-blue-700 font-medium' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>{l}</button>
+        ))}
+      </div>
+
+      {deel === 'werk' && (
+        <div className="grid grid-cols-4 gap-4">
+          {['commercie', 'legal', 'notaris', 'finance'].map((r) => {
+            const taken = processen.filter((p) => isTaak(p.stap) && STAPPEN[p.stap].rol === r)
+            return (
+              <div key={r} className={`rounded-xl border ${ROLLEN[r].kleur}`}>
+                <div className={`rounded-t-xl px-4 py-2 text-sm font-semibold ${ROLLEN[r].kop}`}>{ROLLEN[r].label} <span className="font-normal">· {taken.length}</span></div>
+                <div className="space-y-2 p-3">
+                  {taken.length === 0 && <p className="text-xs text-gray-400">Geen openstaande taken</p>}
+                  {taken.map((p) => (
+                    <Link key={p.id} href={`/proces/${p.id}`} className="block rounded-lg border border-gray-200 bg-white p-3 hover:border-blue-300">
+                      <p className="text-xs text-gray-500">{p.deal.dealNummer} · {p.deal.klantNaam}</p>
+                      <p className="text-sm font-medium text-gray-800">{STAPPEN[p.stap].label}</p>
+                      <p className="mt-1 flex items-center gap-2 text-[11px] text-gray-500">
+                        {STAPPEN[p.stap].termijn && <span>{STAPPEN[p.stap].termijn} · {STAPPEN[p.stap].dagen} wd</span>}
+                        <span>sinds {tijd(p.stapSinds)}</span>
+                        {p.signalen.includes('escalatie') ? <span className="font-semibold text-red-700">Geëscaleerd</span> : p.signalen.includes('herinnering') ? <span className="font-semibold text-amber-700">Herinnerd</span> : null}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {deel === 'meldingen' && (
+        <div className="rounded-xl border border-gray-200 bg-white">
+          <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm">
+            <span className="text-gray-500">Meldingen (Teams + e-mail, nagespeeld) voor</span>
+            <select value={rol} onChange={(e) => setRol(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+              <option value="all">alle afdelingen</option>
+              {['commercie', 'legal', 'notaris', 'finance'].map((r) => <option key={r} value={r}>{ROLLEN[r].label}</option>)}
+            </select>
+          </div>
+          <ul className="divide-y divide-gray-100">
+            {meldingen.filter((m) => rol === 'all' || m.rol === rol).map((m) => {
+              const [I, cls] = ICON[m.soort]
+              return (
+                <li key={m.id} className="flex items-start gap-3 px-4 py-2.5 text-sm">
+                  <I className={`w-4 h-4 mt-0.5 ${cls}`} />
+                  <div className="flex-1">
+                    <p className="text-gray-800">{m.tekst}</p>
+                    <p className="text-xs text-gray-400">{tijd(m.at)} · <Link href={`/proces/${m.procesId}`} className="text-blue-700 hover:underline">{m.deal}</Link></p>
+                  </div>
+                </li>
+              )
+            })}
+            {meldingen.length === 0 && <li className="px-4 py-8 text-center text-sm text-gray-400">Nog geen meldingen</li>}
+          </ul>
+        </div>
+      )}
+
+      {deel === 'alle' && (
+        <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2">Deal</th><th className="px-4 py-2">Onderwerp</th><th className="px-4 py-2">Stap</th><th className="px-4 py-2">Afdeling</th><th className="px-4 py-2">Gestart</th><th className="px-4 py-2">Contract</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">
+              {processen.map((p) => (
+                <tr key={p.id}>
+                  <td className="px-4 py-2"><Link href={`/proces/${p.id}`} className="text-blue-700 hover:underline">{p.deal.dealNummer}</Link><span className="block text-xs text-gray-500">{p.deal.klantNaam}</span></td>
+                  <td className="px-4 py-2">{p.deal.onderwerp}</td>
+                  <td className="px-4 py-2">{STAPPEN[p.stap]?.label}</td>
+                  <td className="px-4 py-2">{ROLLEN[STAPPEN[p.stap]?.rol]?.label}</td>
+                  <td className="px-4 py-2 text-gray-500">{tijd(p.createdAt)}</td>
+                  <td className="px-4 py-2">{p.deal.contractNummer ? <Link href={`/contracts/${p.deal.contractId}`} className="text-blue-700 hover:underline">{p.deal.contractNummer}</Link> : '—'}</td>
+                </tr>
+              ))}
+              {processen.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Nog geen processen. Start er een vanuit <Link href="/crm" className="text-blue-700 underline">CRM</Link>.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {deel === 'schema' && <ProcesDiagram />}
+
+      {deel === 'dekking' && (
+        <div className="space-y-5">
+          <p className="text-sm text-gray-600">
+            Elke stap en elke proceseis is gekoppeld aan de stories uit de Figma-requirements. Rood betekent: het proces vraagt iets waar geen requirement voor is,
+            dus mogelijk ontbreekt het in het PVE of de documenten. De status is die van de Requirements-pagina.
+          </p>
+          {zonder.length > 0 && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+              <strong>{zonder.length} onderdelen zonder requirement:</strong> {zonder.map((s) => s.label).join(' · ')}
+            </div>
+          )}
+          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2 w-[34%]">Processtap</th><th className="px-4 py-2">Afdeling</th><th className="px-4 py-2">Requirements</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {Object.entries(STAPPEN).filter(([, s]) => !s.einde).map(([k, s]) => (
+                  <tr key={k} className="align-top">
+                    <td className="px-4 py-2.5"><span className="font-medium text-gray-800">{s.label}</span><span className="block text-xs text-gray-500">[{s.systeem}]{s.termijn ? ` · ${s.termijn}` : ''}</span></td>
+                    <td className="px-4 py-2.5 text-xs">{ROLLEN[s.rol].label}</td>
+                    <td className="px-4 py-2.5"><ReqLijst ids={s.requirements} /></td>
+                  </tr>
+                ))}
+                <tr><td colSpan={3} className="bg-gray-50 px-4 py-1.5 text-xs font-semibold text-gray-500">Proceseisen (geen eigen stap)</td></tr>
+                {PROCESEISEN.map((e) => (
+                  <tr key={e.label} className="align-top">
+                    <td className="px-4 py-2.5 font-medium text-gray-800" colSpan={2}>{e.label}</td>
+                    <td className="px-4 py-2.5"><ReqLijst ids={e.requirements} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <h3 className="text-sm font-semibold text-gray-800">Requirements over levenscyclus en integratie die het proces niet raakt ({nietGeraakt.length})</h3>
+            <p className="mb-2 text-xs text-gray-500">Controleer of deze in een processtap thuishoren, of bewust buiten dit proces vallen.</p>
+            <ReqLijst ids={nietGeraakt.map((r) => r.id)} />
+          </div>
+        </div>
+      )}
+
+      {deel === 'backlog' && (
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">Inschatting voor de MVP en de iteraties daarna (Scrum). Een voorstel om in de refinement te bespreken, geen besluit.</p>
+          {['MVP', 'Iteratie 2', 'Iteratie 3'].map((it) => (
+            <div key={it} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="bg-gray-50 px-4 py-2 text-sm font-semibold text-gray-800">{it}</div>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-gray-100">
+                  {BACKLOG.filter((b) => b.iteratie === it).map((b) => (
+                    <tr key={b.id} className="align-top">
+                      <td className="px-4 py-2 font-mono text-xs text-gray-500 w-24">{b.id}</td>
+                      <td className="px-4 py-2 font-medium text-gray-800 w-[40%]">{b.titel}</td>
+                      <td className="px-4 py-2 w-20"><span className={`rounded px-1.5 py-0.5 text-xs ${b.moscow === 'Must' ? 'bg-red-50 text-red-700' : b.moscow === 'Should' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{b.moscow}</span></td>
+                      <td className="px-4 py-2 text-xs text-gray-600">{b.waarom}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {deel === 'vragen' && (
+        <div className="rounded-xl border border-pink-200 bg-pink-50 p-5">
+          <h3 className="mb-2 text-sm font-semibold text-gray-800">Nog te bespreken (uit het processchema)</h3>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-gray-800">{NOG_TE_BESPREKEN.map((v) => <li key={v}>{v}</li>)}</ul>
+          <p className="mt-3 text-xs text-gray-500">In de simulatie zijn hiervoor aannames gebruikt: termijnen in werkdagen per stap, de rol "Notaristraject (nog te bepalen)", en Finance als afdeling die de debiteur controleert of aanvraagt.</p>
+        </div>
+      )}
+    </div>
+  )
+}

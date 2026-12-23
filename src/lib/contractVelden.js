@@ -51,6 +51,7 @@ export const BRON_LABELS = {
   import: 'Excel-import',
   indexatie: 'Indexatie',
   verwijderd: 'Verwijderen',
+  proces: 'Contractproces (CRM)',
 }
 
 const STATUS = { draft: 'Concept', active: 'Actief', expired: 'Verlopen' }

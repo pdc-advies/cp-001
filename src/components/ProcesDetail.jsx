@@ -1,0 +1,252 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { ArrowLeft, Clock, Mail, Bell, AlertTriangle, CheckCircle2, GitBranch, Cpu, Building2, Flag, ExternalLink } from 'lucide-react'
+import ProcesDiagram from './ProcesDiagram'
+import { AANVRAAG_VELDEN, FACTUURPERIODES, ROLLEN, STAPPEN, ontbrekendeAanvraagVelden } from '@/lib/proces/definitie'
+
+const input = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500'
+const knop = 'rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-60'
+const primair = `${knop} bg-blue-600 text-white hover:bg-blue-700`
+const secundair = `${knop} border border-gray-300 bg-white text-gray-700 hover:bg-gray-50`
+const tijd = (s) => new Date(s).toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const SOORT = {
+  stap: { icon: Flag, cls: 'text-blue-600' },
+  beslissing: { icon: GitBranch, cls: 'text-violet-600' },
+  melding: { icon: Mail, cls: 'text-orange-500' },
+  herinnering: { icon: Bell, cls: 'text-amber-600' },
+  escalatie: { icon: AlertTriangle, cls: 'text-red-600' },
+  systeem: { icon: Cpu, cls: 'text-cyan-700' },
+  crm: { icon: Building2, cls: 'text-indigo-600' },
+}
+
+function Veld({ label, children }) {
+  return <label className="block"><span className="block text-xs font-medium text-gray-500 mb-1">{label}</span>{children}</label>
+}
+
+export default function ProcesDetail({ proces, klanten, btwCodes }) {
+  const router = useRouter()
+  const { deal, gegevens: g } = proces
+  const stap = STAPPEN[proces.stap]
+  const [bezig, setBezig] = useState(false)
+  const [fout, setFout] = useState(null)
+  const [v, setV] = useState({})
+  const zet = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
+
+  const doe = async (actie, extra = {}) => {
+    setBezig(true)
+    setFout(null)
+    const res = await fetch(`/api/proces/${proces.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actie, ...v, ...extra }) })
+    const d = await res.json().catch(() => ({}))
+    setBezig(false)
+    if (!res.ok) return setFout(d.error || 'Er ging iets mis')
+    setV({})
+    router.refresh()
+  }
+
+  const bezocht = [...new Set(proces.gebeurtenissen.filter((e) => e.soort === 'stap' || e.soort === 'crm').map((e) => e.stap))]
+  const inStap = proces.gebeurtenissen.filter((e) => e.stap === proces.stap && new Date(e.at) >= new Date(proces.stapSinds))
+  const herinnerd = inStap.some((e) => e.soort === 'herinnering')
+  const geescaleerd = inStap.some((e) => e.soort === 'escalatie')
+  const laatsteVraag = [...proces.gebeurtenissen].reverse().find((e) => e.soort === 'beslissing' && /Nee/.test(e.tekst))
+  const mist = ontbrekendeAanvraagVelden({ ...deal, startDatum: deal.startDatum })
+  const jaarwaarde = deal.m2 && deal.prijsPerM2 ? Math.round(deal.m2 * deal.prijsPerM2 * 100) / 100 : ''
+  const codeVoorstel = deal.land === 'BE' ? 'C' : String(g.debiteur?.naam ?? deal.klantNaam ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
+  const suggesties = klanten.filter((k) => deal.klantNaam && k.name.toLowerCase().includes(deal.klantNaam.toLowerCase().split(' ')[0])).slice(0, 5)
+  const crmLink = <Link href={`/crm?deal=${deal.id}`} className="text-blue-700 underline">aanvullen in CRM</Link>
+
+  const taak = {
+    aanvraag: (
+      <>
+        <p className="text-sm text-gray-600">De aanvraag wordt gevuld vanuit CRM (de bron voor relaties). Controleer of alles compleet is en stuur hem naar Legal.</p>
+        <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-sm">
+          {Object.entries(AANVRAAG_VELDEN).map(([k, l]) => (
+            <div key={k}><dt className="text-xs text-gray-500">{l}</dt><dd className={deal[k] == null || deal[k] === '' ? 'text-red-600' : 'text-gray-800'}>{deal[k] ?? 'ontbreekt'}</dd></div>
+          ))}
+        </dl>
+        {mist.length > 0 && <p className="text-sm text-amber-800">Niet compleet: {mist.join(', ')} — {crmLink}.</p>}
+        <button disabled={bezig} onClick={() => doe('naar_legal')} className={primair}>Contractaanvraag naar Legal sturen</button>
+      </>
+    ),
+    juridisch: (
+      <>
+        <p className="text-sm text-gray-600">Beslispunt: <strong>Informatie compleet?</strong></p>
+        <div className="flex gap-2"><button disabled={bezig} onClick={() => doe('compleet')} className={primair}>Ja, basiscontract opstellen</button></div>
+        <Veld label="Nee: wat ontbreekt er? (gaat met een melding naar Commercie)"><textarea rows={2} value={v.toelichting ?? ''} onChange={zet('toelichting')} className={input} /></Veld>
+        <button disabled={bezig} onClick={() => doe('onvolledig')} className={secundair}>Nee, terug naar Commercie</button>
+      </>
+    ),
+    ontbrekend: (
+      <>
+        {laatsteVraag && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{laatsteVraag.tekst}</p>}
+        <p className="text-sm text-gray-600">Vul de gegevens zo nodig aan in CRM ({crmLink}) en geef aan wat je hebt aangeleverd.</p>
+        <Veld label="Wat heb je aangeleverd?"><textarea rows={2} value={v.toelichting ?? ''} onChange={zet('toelichting')} className={input} /></Veld>
+        <button disabled={bezig} onClick={() => doe('aangeleverd')} className={primair}>Aangeleverd, terug naar Legal</button>
+      </>
+    ),
+    basiscontract: (
+      <>
+        <p className="text-sm text-gray-600">Legal heeft de contracttekst opgesteld (in SharePoint). Melden dat het basiscontract gereed is; Commercie krijgt een melding.</p>
+        <button disabled={bezig} onClick={() => doe('gereed')} className={primair}>Basiscontract gereed melden</button>
+      </>
+    ),
+    beoordelen: (
+      <>
+        {laatsteVraag && /aanpassen/.test(laatsteVraag.tekst) && <p className="text-xs text-gray-500">Eerder teruggestuurd: {laatsteVraag.tekst}</p>}
+        <p className="text-sm text-gray-600">Beslispunt: <strong>Akkoord van de klant?</strong> Bij akkoord: <strong>soort ondertekening?</strong></p>
+        <div className="flex gap-4 text-sm">
+          <label className="inline-flex items-center gap-2"><input type="radio" name="h" checked={v.handtekening === 'docusign'} onChange={() => setV({ ...v, handtekening: 'docusign' })} /> DocuSign (klant en NSP)</label>
+          <label className="inline-flex items-center gap-2"><input type="radio" name="h" checked={v.handtekening === 'notaris'} onChange={() => setV({ ...v, handtekening: 'notaris' })} /> Natte handtekening via de notaris</label>
+        </div>
+        <button disabled={bezig} onClick={() => doe('akkoord')} className={primair}>Akkoord, naar ondertekening</button>
+        <Veld label="Niet akkoord: wat moet er aangepast worden? (terug naar Legal)"><textarea rows={2} value={v.toelichting ?? ''} onChange={zet('toelichting')} className={input} /></Veld>
+        <button disabled={bezig} onClick={() => doe('aanpassen')} className={secundair}>Aanpassen, terug naar Legal</button>
+      </>
+    ),
+    docusign: (
+      <>
+        <p className="text-sm text-gray-600">Het contract staat in DocuSign. Zodra beide partijen hebben getekend, bevestigt DocuSign het contract in het portaal (hier nagespeeld).</p>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.klant} onChange={zet('klant')} /> Klant heeft getekend</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.nsp} onChange={zet('nsp')} /> NSP heeft getekend</label>
+        <button disabled={bezig} onClick={() => doe('getekend')} className={primair}>DocuSign-bevestiging verwerken</button>
+      </>
+    ),
+    notaris: (
+      <>
+        <p className="text-sm text-gray-600">Notaristraject (buiten de deur). De uitvoerende afdeling legt de getekende akte vast. Welke afdeling dit is, is nog te bepalen.</p>
+        <div className="grid grid-cols-2 gap-4">
+          <Veld label="Datum akte"><input type="date" value={v.datum ?? ''} onChange={zet('datum')} className={input} /></Veld>
+          <Veld label="Aktenummer"><input value={v.nummer ?? ''} onChange={zet('nummer')} className={input} /></Veld>
+        </div>
+        <button disabled={bezig} onClick={() => doe('akte')} className={primair}>Akte vastleggen</button>
+      </>
+    ),
+    debiteur: (
+      <>
+        <p className="text-sm text-gray-600">Bestaat de klant al als debiteur in Unit4? Zo niet, vraag de debiteur aan vanuit CRM. <span className="text-orange-700">Wie de debiteur aanmaakt en goedkeurt is nog in onderzoek.</span></p>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Veld label="Bestaande debiteur (debiteurnummer)">
+              <input list="debiteuren" value={v.debiteurnummer ?? deal.debiteurnummer ?? ''} onChange={zet('debiteurnummer')} className={input} />
+              <datalist id="debiteuren">{klanten.map((k) => <option key={k.debiteurnummer} value={k.debiteurnummer}>{k.name}</option>)}</datalist>
+            </Veld>
+            {suggesties.length > 0 && <p className="text-xs text-gray-500">Mogelijk: {suggesties.map((k) => `${k.debiteurnummer} ${k.name}`).join(' · ')}</p>}
+            <button disabled={bezig} onClick={() => doe('bestaand', { debiteurnummer: v.debiteurnummer ?? deal.debiteurnummer })} className={primair}>Debiteur bestaat</button>
+          </div>
+          <div className="space-y-2">
+            <Veld label="Nieuwe debiteur aanvragen (naam)"><input value={v.naam ?? deal.klantNaam ?? ''} onChange={zet('naam')} className={input} /></Veld>
+            <button disabled={bezig} onClick={() => doe('aanvragen', { naam: v.naam ?? deal.klantNaam })} className={secundair}>Aanvragen in Unit4</button>
+          </div>
+        </div>
+      </>
+    ),
+    financieel: (
+      <>
+        <div className="grid grid-cols-3 gap-4">
+          <Veld label="Contractwaarde per jaar (€)"><input type="number" step="any" value={v.contractWaarde ?? jaarwaarde} onChange={zet('contractWaarde')} className={input} /></Veld>
+          <Veld label="Factuurperiode">
+            <select value={v.factuurperiode ?? ''} onChange={zet('factuurperiode')} className={input}>
+              <option value="">Kies…</option>
+              {FACTUURPERIODES.map((f) => <option key={f}>{f}</option>)}
+            </select>
+          </Veld>
+          <Veld label="BTW code">
+            <select value={v.btwCode ?? ''} onChange={zet('btwCode')} className={input}>
+              <option value="">Kies…</option>
+              {btwCodes.map((b) => <option key={b.code} value={b.code}>{b.code} — {b.description}{b.percentage != null ? ` (${b.percentage}%)` : ''}</option>)}
+            </select>
+          </Veld>
+          <Veld label="Bankgarantie (€, optioneel)"><input type="number" step="any" value={v.bankgarantie ?? ''} onChange={zet('bankgarantie')} className={input} /></Veld>
+          <Veld label={deal.land === 'BE' ? 'Code contractnummer (letter of Romeins cijfer)' : 'Klantcode contractnummer (2–6 letters)'}>
+            <input value={v.nummerCode ?? codeVoorstel} onChange={zet('nummerCode')} className={input} />
+          </Veld>
+          <Veld label="Verplichtingen (optioneel)"><input value={v.verplichtingen ?? ''} onChange={zet('verplichtingen')} className={input} /></Veld>
+        </div>
+        <button disabled={bezig} onClick={() => doe('vastleggen', { contractWaarde: v.contractWaarde ?? jaarwaarde, nummerCode: v.nummerCode ?? codeVoorstel })} className={primair}>Financiële gegevens vastleggen</button>
+      </>
+    ),
+    factuurinfo: (
+      <>
+        <p className="text-sm text-gray-600">Controleer en zet de factuurinformatie klaar. Het portaal zet het contract daarna automatisch op actief, kent het contractnummer toe en zet nummer en link terug in CRM.</p>
+        {g.financieel && (
+          <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-sm">
+            <div><dt className="text-xs text-gray-500">Debiteur</dt><dd>{g.debiteur?.debiteurnummer ?? 'nieuw (aangevraagd)'} {g.debiteur?.naam}</dd></div>
+            <div><dt className="text-xs text-gray-500">Jaarwaarde</dt><dd>€ {g.financieel.contractWaarde}</dd></div>
+            <div><dt className="text-xs text-gray-500">Factuur per</dt><dd>{g.financieel.factuurperiode}</dd></div>
+            <div><dt className="text-xs text-gray-500">BTW</dt><dd>{g.financieel.btwCode}</dd></div>
+            <div><dt className="text-xs text-gray-500">Nummer begint met</dt><dd>{g.financieel.nummerCode}</dd></div>
+            <div><dt className="text-xs text-gray-500">Ondertekend</dt><dd>{g.handtekening === 'notaris' ? `Notaris, akte ${g.akte?.nummer}` : 'DocuSign'}</dd></div>
+          </dl>
+        )}
+        <button disabled={bezig} onClick={() => doe('klaarzetten')} className={primair}>Factuurinformatie klaarzetten</button>
+      </>
+    ),
+  }[proces.stap]
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-4">
+        <Link href="/proces" className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg" title="Terug naar het contractproces"><ArrowLeft className="w-5 h-5" /></Link>
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">{deal.onderwerp ?? 'Contractaanvraag'}</h1>
+          <p className="text-sm text-gray-500">{deal.dealNummer} · {deal.klantNaam ?? 'klant onbekend'}{deal.contractNummer && <> · contract <Link href={`/contracts/${deal.contractId}`} className="text-blue-700 hover:underline">{deal.contractNummer}</Link></>}</p>
+        </div>
+        <Link href={`/crm?deal=${deal.id}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">Deal in CRM <ExternalLink className="w-3.5 h-3.5" /></Link>
+      </div>
+
+      <ProcesDiagram huidig={proces.stap} bezocht={bezocht} handtekening={g.handtekening ?? null} />
+
+      <div className="grid grid-cols-3 gap-5">
+        <div className="col-span-2 rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+          {proces.stap === 'afgerond' ? (
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+              <div>
+                <h2 className="font-semibold text-gray-900">Contract actief</h2>
+                <p className="text-sm text-gray-600">Contract <Link href={`/contracts/${deal.contractId}`} className="text-blue-700 underline">{deal.contractNummer}</Link> staat actief in het portaal en de facturatie loopt per {g.financieel?.factuurperiode?.toLowerCase()}. Nummer en link staan bij de deal in <Link href="/crm" className="text-blue-700 underline">CRM</Link>; Commercie en Finance hebben een melding gekregen.</p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className={`rounded-md px-2 py-1 text-xs font-semibold ${ROLLEN[stap.rol].kop}`}>Taak voor: {ROLLEN[stap.rol].label}</span>
+                <h2 className="font-semibold text-gray-900">{stap.label}</h2>
+                <span className="text-xs text-gray-500">[{stap.systeem}]</span>
+              </div>
+              {stap.termijn && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-900">
+                  <Clock className="w-4 h-4" />
+                  <span>Termijn {stap.termijn}: {stap.dagen} werkdagen (aanname; nog vast te stellen). In deze stap sinds {tijd(proces.stapSinds)}.</span>
+                  {geescaleerd ? <span className="font-semibold text-red-700">Geëscaleerd</span> : herinnerd ? <span className="font-semibold text-amber-700">Herinnering verstuurd</span> : null}
+                  <button onClick={() => doe('termijn')} disabled={bezig} className="ml-auto rounded border border-orange-300 bg-white px-2 py-1 hover:bg-orange-100">Termijn laten verstrijken (simulatie)</button>
+                </div>
+              )}
+              {taak}
+            </>
+          )}
+          {fout && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fout}</div>}
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <h3 className="text-sm font-semibold text-gray-800 mb-3">Logboek</h3>
+          <ol className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+            {[...proces.gebeurtenissen].reverse().map((e) => {
+              const S = SOORT[e.soort] ?? SOORT.stap
+              return (
+                <li key={e.id} className="flex gap-2 text-xs">
+                  <S.icon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${S.cls}`} />
+                  <div>
+                    <p className="text-gray-800">{e.tekst}</p>
+                    <p className="text-gray-400">{tijd(e.at)}{e.door && e.door !== 'systeem' ? ` · ${e.door}` : e.door === 'systeem' ? ' · automatisch' : ''}</p>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      </div>
+    </div>
+  )
+}
