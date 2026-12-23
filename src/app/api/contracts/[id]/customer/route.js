@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { author } from '@/lib/authUser'
+import { wijzigMetHistorie } from '@/lib/server/contractHistory'
 import { KLANTWIJZIGING_REDENEN, klantwijzigingTekst } from '@/lib/klantwijziging'
 
 export const dynamic = 'force-dynamic'
@@ -38,10 +39,13 @@ export async function POST(request, { params }) {
       naar: nieuw,
       toelichting: body.toelichting,
     })
-    const [updated, note] = await prisma.$transaction([
-      prisma.contract.update({ where: { id }, data: { debiteurnummer: nieuw.debiteurnummer, customerName: nieuw.name } }),
-      prisma.contractNote.create({ data: { contractId: id, text, author: author(request) } }),
-    ])
+    let note
+    const updated = await wijzigMetHistorie(
+      id,
+      { debiteurnummer: nieuw.debiteurnummer, customerName: nieuw.name },
+      { bron: 'klantwijziging', user: author(request) },
+      (tx) => [tx.contractNote.create({ data: { contractId: id, text, author: author(request) } }).then((n) => { note = n })],
+    )
     return NextResponse.json({ contract: updated, note })
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 })

@@ -131,6 +131,9 @@ export async function indexatieAanzetten({ ids, aan = true }, user, prijsjaar) {
   if (!geschikt.length) return { status: 200, body: { gewijzigd: 0 } }
   await prisma.$transaction([
     prisma.contract.updateMany({ where: { id: { in: geschikt.map((c) => c.id) } }, data: { indexatie: aan } }),
+    prisma.contractChange.createMany({
+      data: geschikt.map((c) => ({ contractId: c.id, contractNumber: c.contractNumber, field: 'indexatie', oldValue: String(!aan), newValue: String(aan), source: 'indexatie', changedBy: user })),
+    }),
     prisma.contractNote.createMany({
       data: geschikt.map((c) => ({
         contractId: c.id,

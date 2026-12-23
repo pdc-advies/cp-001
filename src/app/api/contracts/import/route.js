@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import ExcelJS from 'exceljs'
+import { author } from '@/lib/authUser'
+import { aangemaakt } from '@/lib/server/contractHistory'
 
 function parseDate(val) {
   if (!val) return null
@@ -112,8 +114,13 @@ export async function POST(request) {
       })
     }
 
-    const result = await prisma.contract.createMany({ data: rows, skipDuplicates: false })
-    return NextResponse.json({ created: result.count, failed: rows.length - result.count })
+    const user = author(request)
+    const created = await prisma.$transaction(async (tx) => {
+      const nieuw = await tx.contract.createManyAndReturn({ data: rows, select: { id: true, contractNumber: true } })
+      await tx.contractChange.createMany({ data: nieuw.map((c) => aangemaakt(c, 'import', user)) })
+      return nieuw.length
+    })
+    return NextResponse.json({ created, failed: rows.length - created })
   } catch (err) {
     console.error('Import error', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

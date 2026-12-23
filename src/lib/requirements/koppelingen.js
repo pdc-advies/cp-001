@@ -21,6 +21,8 @@ export const SCHERMEN = {
   indexatie: { label: 'Indexatie', href: '/indexatie' },
   unit4: { label: 'Unit4 (simulatie)', href: '/unit4' },
   koppelingen: { label: 'Koppelingen', href: '/koppelingen' },
+  historie: { label: 'Contract › Wijzigingshistorie', href: '/contracts/:contract' },
+  wijzigingen: { label: 'Contracten › Wijzigingen', href: '/wijzigingen' },
 }
 
 export const KOPPELINGEN = {
@@ -110,9 +112,9 @@ export const KOPPELINGEN = {
     demo: 'Onder de einddatum staat de resterende looptijd, in de lijst en op het contract ("nog 3 maanden").',
   },
   'CP-143': {
-    waar: ['contract'],
-    demo: 'Startdatum op het contract; die bepaalt vanaf wanneer gefactureerd wordt.',
-    mist: 'Geen overzicht van nieuwe of gewijzigde contracten.',
+    status: 'gerealiseerd',
+    waar: ['contract', 'wijzigingen'],
+    demo: 'Startdatum op het contract; die bepaalt vanaf wanneer gefactureerd wordt. Contracten › Wijzigingen toont nieuwe, gewijzigde en verwijderde contracten per periode.',
   },
   'CP-144': {
     waar: ['lijst', 'contract'],
@@ -148,13 +150,13 @@ export const KOPPELINGEN = {
   },
   'CP-NEW-002': {
     waar: ['import'],
-    demo: 'Import Excel.',
-    mist: 'Geen log van afgekeurde regels; geen wijzigingshistorie na livegang.',
+    demo: 'Import Excel; elk geïmporteerd contract staat als "aangemaakt via Excel-import" in de wijzigingshistorie, en elke latere wijziging per veld.',
+    mist: 'Geen log van afgekeurde regels bij de import.',
   },
   'CP-268': {
-    waar: ['notities', 'koppelingen'],
-    demo: 'Notities zijn niet te wijzigen en hebben auteur en tijd; klantwijzigingen, facturen en alle Unit4-berichten worden gelogd (Koppelingen).',
-    mist: 'Wijzigingen in contractvelden worden niet per veld gelogd.',
+    status: 'gerealiseerd',
+    waar: ['historie', 'wijzigingen', 'notities', 'koppelingen'],
+    demo: 'Wijzig een veld op een contract en sla op: onderaan het contract staat in de Wijzigingshistorie wie, wanneer, welk veld, de oude en nieuwe waarde en via welk scherm. Contracten › Wijzigingen toont dit voor alle contracten; ook verwijderde contracten blijven zichtbaar. Notities, facturen en Unit4-berichten worden ook gelogd.',
   },
 
   // ---- Facturatie

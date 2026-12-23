@@ -203,3 +203,22 @@ model IndexCijfer {
   @@unique([reeks, jaar])
   @@map("index_cijfers")
 }
+
+// Wijzigingshistorie per veld van een contract. Geen foreign key: de historie blijft bestaan als het contract verwijderd wordt.
+// field is de veldnaam uit Contract, of _aangemaakt / _verwijderd.
+model ContractChange {
+  id             Int      @id @default(autoincrement())
+  contractId     Int      @map("contract_id")
+  contractNumber String   @map("contract_number")
+  field          String
+  oldValue       String?  @map("old_value")
+  newValue       String?  @map("new_value")
+  // formulier, kaart, klantwijziging, import, indexatie, verwijderd
+  source         String
+  changedBy      String   @map("changed_by")
+  changedAt      DateTime @default(now()) @map("changed_at")
+
+  @@index([contractId])
+  @@index([changedAt])
+  @@map("contract_changes")
+}
