@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { isDemo } from '@/lib/demo'
 import { author } from '@/lib/authUser'
 import { dealVelden } from '@/lib/server/crm'
-import { ProcesFout, startProces, verwijderSimulatie } from '@/lib/server/proces'
+import { ProcesFout, startProces, verwijderSimulatie, verstuurMeldingen } from '@/lib/server/proces'
+import { basisUrl } from '@/lib/server/mail'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,7 +36,11 @@ export async function POST(request, { params }) {
   const id = parseInt((await params).id)
   const { actie } = await request.json()
   return antwoord(async () => {
-    if (actie === 'winnen') return startProces(id, author(request))
+    if (actie === 'winnen') {
+      const p = await startProces(id, author(request))
+      await verstuurMeldingen(p.id, basisUrl(request))
+      return p
+    }
     if (actie === 'verliezen') {
       const deal = await prisma.crmDeal.findUnique({ where: { id } })
       if (deal?.fase !== 'onderhandeling') throw new ProcesFout('Alleen een deal in onderhandeling kan verloren worden')

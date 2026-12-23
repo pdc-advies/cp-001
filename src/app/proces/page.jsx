@@ -1,36 +1,48 @@
-import { notFound } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
 import { isDemo } from '@/lib/demo'
 import { requirements } from '@/lib/requirements'
+import { samenvatting } from '@/lib/server/procesWeergave'
 import ProcesOverzicht from '@/components/ProcesOverzicht'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Contractproces · Contractenportaal' }
 
 export default async function ProcesOverzichtPage() {
-  if (!isDemo()) notFound()
+  const demo = isDemo()
+  // Buiten de demo alleen contractaanvragen uit het portaal; de CRM-simulatie hoort bij de demo
+  const waar = demo ? {} : { contractId: { not: null } }
   const [processen, meldingen] = await Promise.all([
     prisma.contractProces.findMany({
+      where: waar,
       orderBy: { updatedAt: 'desc' },
-      include: { deal: { select: { id: true, dealNummer: true, klantNaam: true, onderwerp: true, contractNummer: true, contractId: true } }, gebeurtenissen: { where: { soort: { in: ['herinnering', 'escalatie'] } }, select: { soort: true, stap: true, at: true } } },
+      include: { deal: true, contract: true, gebeurtenissen: { where: { soort: { in: ['herinnering', 'escalatie'] } }, select: { soort: true, stap: true, at: true } } },
     }),
     prisma.procesGebeurtenis.findMany({
-      where: { soort: { in: ['melding', 'herinnering', 'escalatie'] } },
+      where: { soort: { in: ['melding', 'herinnering', 'escalatie'] }, proces: waar },
       orderBy: { id: 'desc' },
       take: 200,
-      include: { proces: { select: { id: true, deal: { select: { dealNummer: true } } } } },
+      include: { proces: { include: { deal: { select: { dealNummer: true } }, contract: { select: { contractNumber: true } } } } },
     }),
   ])
-  const ser = processen.map((p) => ({
-    id: p.id, stap: p.stap, deal: p.deal, stapSinds: p.stapSinds.toISOString(), createdAt: p.createdAt.toISOString(),
-    signalen: p.gebeurtenissen.filter((e) => e.stap === p.stap && e.at >= p.stapSinds).map((e) => e.soort),
-  }))
+  const ser = processen.map((p) => {
+    const a = samenvatting(p)
+    return {
+      id: p.id, stap: p.stap, stapSinds: p.stapSinds.toISOString(), createdAt: p.createdAt.toISOString(),
+      kop: { nummer: a.nummer, klant: a.klant, onderwerp: a.onderwerp, contractId: a.contractId, contractNummer: a.contractNummer, bron: a.bron },
+      signalen: p.gebeurtenissen.filter((e) => e.stap === p.stap && e.at >= p.stapSinds).map((e) => e.soort),
+    }
+  })
   const reqs = requirements().map(({ id, titel, status, thema }) => ({ id, titel, status, thema }))
   return (
     <ProcesOverzicht
       processen={ser}
-      meldingen={meldingen.map((m) => ({ id: m.id, soort: m.soort, rol: m.rol, tekst: m.tekst, at: m.at.toISOString(), procesId: m.proces.id, deal: m.proces.deal.dealNummer }))}
+      meldingen={meldingen.map((m) => ({
+        id: m.id, soort: m.soort, rol: m.rol, tekst: m.tekst, at: m.at.toISOString(), procesId: m.proces.id,
+        nummer: m.proces.deal?.dealNummer ?? m.proces.contract?.contractNumber ?? '',
+        aan: m.aan, verzondenOp: m.verzondenOp?.toISOString() ?? null, mailFout: m.mailFout,
+      }))}
       requirements={reqs}
+      demo={demo}
     />
   )
 }

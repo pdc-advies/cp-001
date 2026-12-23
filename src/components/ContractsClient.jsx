@@ -9,6 +9,7 @@ import { contractSchema, landVan } from '@/lib/searchSchemas'
 import { annualPrice } from '@/lib/invoicing'
 import { AFLOPEND_MAANDEN, loptAf, resterend } from '@/lib/looptijd'
 import { WEERGAVE_KEY, LAATSTE_KEY } from '@/lib/weergave'
+import { ROLLEN, STAPPEN } from '@/lib/proces/definitie'
 
 const STATUS_CONFIG = {
   active: {
@@ -124,7 +125,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
     const list = []
     for (const { item, notes: n } of searchRecords(searchable, search, contractSchema)) {
       const c = item._contract
-      if (statusFilter === 'aflopend' ? !loptAf(c) : statusFilter === 'onhold' ? !c.onHold : statusFilter !== 'all' && c.status !== statusFilter) continue
+      if (statusFilter === 'aflopend' ? !loptAf(c) : statusFilter === 'onhold' ? !c.onHold : statusFilter === 'proces' ? !c.proces : statusFilter !== 'all' && c.status !== statusFilter) continue
       if (typeFilter !== 'all' && c.contractType !== typeFilter) continue
       if (landFilter !== 'all' && !landVan(c).split('+').includes(landFilter)) continue
       if (n.length) notes[c.id] = n
@@ -188,7 +189,14 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
       fetch('/api/contracts'),
       fetch('/api/customers'),
     ])
-    if (cRes.ok) setContracts(await cRes.json())
+    if (cRes.ok) {
+      // De API kent de processtap niet; die blijft staan uit de pagina
+      const nieuw = await cRes.json()
+      setContracts(prev => {
+        const proces = Object.fromEntries(prev.filter(c => c.proces).map(c => [c.id, c.proces]))
+        return nieuw.map(c => ({ ...c, proces: proces[c.id] ?? null }))
+      })
+    }
     if (kRes.ok) setCustomers(await kRes.json())
   }, [])
 
@@ -250,6 +258,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
   const draftCount = contracts.filter(c => c.status === 'draft' && inLand(c)).length
   const aflopendCount = contracts.filter(c => loptAf(c) && inLand(c)).length
   const onHoldCount = contracts.filter(c => c.onHold).length
+  const procesCount = contracts.filter(c => c.proces).length
 
   // Exporteert precies wat er in de lijst staat (zoekopdracht en filters)
   const [exporting, setExporting] = useState(false)
@@ -359,6 +368,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           <option value="draft">Concept</option>
           <option value="aflopend">Loopt af binnen {AFLOPEND_MAANDEN} maanden</option>
           <option value="onhold">Facturatie on hold ({onHoldCount})</option>
+          <option value="proces">In contractproces ({procesCount})</option>
         </select>
         {contractTypes.length > 0 && (
           <select
@@ -548,6 +558,11 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
                         <StatusBadge status={contract.status} />
                         {contract.onHold && (
                           <span title={contract.onHoldReason || ''} className="ml-1 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20">On hold</span>
+                        )}
+                        {contract.proces && STAPPEN[contract.proces.stap] && (
+                          <a href={`/proces/${contract.proces.id}`} className="mt-1 block text-xs text-blue-700 hover:underline" title={STAPPEN[contract.proces.stap].label}>
+                            In proces · {ROLLEN[STAPPEN[contract.proces.stap].rol].label}
+                          </a>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">{formatDate(contract.startDate)}</td>

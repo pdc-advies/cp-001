@@ -16,6 +16,7 @@ import opcentiemen from '@/lib/opcentiemen.json'
 import { resterend } from '@/lib/looptijd'
 import { VELD_LABELS } from '@/lib/contractVelden'
 import { LAATSTE_KEY } from '@/lib/weergave'
+import { ROLLEN, STAPPEN, ontbrekendeContractVelden } from '@/lib/proces/definitie'
 
 // Velden waarmee de facturatie rekent; zolang die niet zijn opgeslagen, toont de facturatie nog de oude waarden
 const FACTUURVELDEN = ['btwCode', 'm2', 'pricePerM2', 'fixedPrice', 'contractValue', 'invoiceFrequency', 'startDate', 'endDate', 'invoiceStartDate', 'invoiceEndDate', 'indexatie', 'basePricePerM2', 'baseIndexYear', 'indexSeries', 'grootboekNieuw', 'invoiceRef', 'contractType', 'status', 'onHold', 'kadastraalInkomen', 'wozWaarde', 'ozbTarief']
@@ -52,7 +53,7 @@ function formatCurrency(v) {
   return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(v)
 }
 
-export default function ContractEditForm({ contract, customers, btwCodes = [], indexCijfers = [], returnTo = '/', demo = false }) {
+export default function ContractEditForm({ contract, customers, btwCodes = [], indexCijfers = [], returnTo = '/', demo = false, proces = null }) {
   const indexen = useMemo(() => indexKaart(indexCijfers), [indexCijfers])
   const router = useRouter()
 
@@ -289,6 +290,21 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
           </button>
         </div>
       </div>
+
+      {/* Contractaanvraag in het contractproces: welke stap, welke afdeling aan zet, wat nog ontbreekt */}
+      {proces && proces.stap !== 'afgerond' && STAPPEN[proces.stap] && (() => {
+        const mist = ['aanvraag', 'ontbrekend'].includes(proces.stap) ? ontbrekendeContractVelden(contract) : []
+        return (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            <span><strong>Contractaanvraag</strong> · stap: {STAPPEN[proces.stap].label} · aan zet: <strong>{ROLLEN[STAPPEN[proces.stap].rol].label}</strong></span>
+            {mist.length > 0 && <span className="text-amber-800">Nog nodig voor Legal: {mist.join(', ')}</span>}
+            <Link href={`/proces/${proces.id}`} className="ml-auto rounded-md bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700">Naar de taak</Link>
+          </div>
+        )
+      })()}
+      {proces && proces.stap === 'afgerond' && (
+        <p className="mb-4 text-xs text-gray-500">Dit contract is via het contractproces tot stand gekomen. <Link href={`/proces/${proces.id}`} className="text-blue-700 underline">Logboek bekijken</Link></p>
+      )}
 
       {verlaten && (
         <div className="mb-4 px-4 py-3 bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-lg flex flex-wrap items-center gap-3">

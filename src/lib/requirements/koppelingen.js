@@ -27,6 +27,8 @@ export const SCHERMEN = {
   proces: { label: 'Contractproces › Werkvoorraad', href: '/proces' },
   procesMeldingen: { label: 'Contractproces › Meldingen', href: '/proces?deel=meldingen' },
   procesDekking: { label: 'Contractproces › Dekking requirements', href: '/proces?deel=dekking' },
+  procesNieuw: { label: 'Contractproces › Nieuwe contractaanvraag', href: '/proces/nieuw' },
+  afdelingen: { label: 'Contractproces › Afdelingen en e-mail', href: '/afdelingen' },
 }
 
 export const KOPPELINGEN = {
@@ -127,9 +129,9 @@ export const KOPPELINGEN = {
   },
   'CP-NEW-CLM-05': {
     status: 'deels',
-    waar: ['proces', 'procesMeldingen', 'notities'],
-    demo: "Simulatie van het BPMN-contractproces: CRM › deal 'Gewonnen' start de aanvraag; elke afdeling ziet haar taken in de werkvoorraad en rondt ze af tot het contract actief is. Een notitie kan ook een actie voor een team zijn.",
-    mist: 'Simulatie: termijnen zijn aannames, meldingen worden niet echt via Teams of e-mail verstuurd.',
+    waar: ['procesNieuw', 'proces', 'procesMeldingen', 'afdelingen', 'notities'],
+    demo: "Contractproces › Nieuwe contractaanvraag: een conceptcontract met tijdelijk nummer (CA-…). Elke afdeling ziet haar taken in de werkvoorraad; verplichte gegevens worden gecontroleerd voor Legal; bij elke overdracht gaat een e-mail naar de mailbox van de afdeling; na Finance wordt het contract actief met een definitief nummer. Het contract en de contractenlijst tonen de stap en wie aan zet is.",
+    mist: 'Geen termijnen en escalatie (iteratie 2), geen Teams, geen DocuSign- of notariskoppeling, geen rechten per afdeling. E-mail werkt pas als er een mailserver is ingesteld.',
   },
   'CP-264': {
     status: 'deels',

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Info, Mail, Bell, AlertTriangle, CircleAlert, Building2 } from 'lucide-react'
+import { Info, Mail, Bell, AlertTriangle, CircleAlert, Building2, Plus, Settings } from 'lucide-react'
 import ProcesDiagram from './ProcesDiagram'
 import { STATUS_LABELS } from '@/lib/requirements'
 import { BACKLOG, NOG_TE_BESPREKEN, PROCESEISEN, ROLLEN, STAPPEN, isTaak } from '@/lib/proces/definitie'
@@ -24,7 +24,7 @@ function Badge({ status }) {
   return <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] ring-1 ring-inset whitespace-nowrap ${s.className}`}>{s.label}</span>
 }
 
-export default function ProcesOverzicht({ processen, meldingen, requirements }) {
+export default function ProcesOverzicht({ processen, meldingen, requirements, demo = false }) {
   const [deel, setDeel] = useState('werk')
   const [rol, setRol] = useState('all')
   useEffect(() => {
@@ -59,15 +59,19 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
     <div className="space-y-5">
       <div className="flex items-start gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Contractproces <span className="text-sm font-normal text-gray-500">(simulatie)</span></h1>
+          <h1 className="text-xl font-semibold text-gray-900">Contractproces</h1>
           <p className="text-sm text-gray-500">Van onderhandeling tot facturatie, volgens het BPMN-schema. Taken staan op naam van een afdeling of rol, nooit van een persoon.</p>
         </div>
-        <Link href="/crm" className="ml-auto inline-flex items-center gap-2 rounded-lg bg-[#1f2b4d] px-4 py-2 text-sm text-white hover:opacity-90"><Building2 className="w-4 h-4" /> Start in CRM (simulatie)</Link>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Link href="/afdelingen" className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Settings className="w-4 h-4" /> Afdelingen en e-mail</Link>
+          {demo && <Link href="/crm" className="inline-flex items-center gap-2 rounded-lg bg-[#1f2b4d] px-3 py-2 text-sm text-white hover:opacity-90"><Building2 className="w-4 h-4" /> Start in CRM (simulatie)</Link>}
+          <Link href="/proces/nieuw" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"><Plus className="w-4 h-4" /> Nieuwe contractaanvraag</Link>
+        </div>
       </div>
 
       <div className="flex gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
         <Info className="w-4 h-4 mt-0.5 shrink-0" />
-        <p><strong>Randvoorwaarde:</strong> dit proces werkt alleen met juiste en volledige informatie in CRM. In de simulatie kan een aanvraag pas naar Legal als alle verplichte velden in CRM zijn ingevuld.</p>
+        <p><strong>Randvoorwaarde:</strong> dit proces werkt alleen met juiste en volledige informatie. Een aanvraag gaat pas naar Legal als alle verplichte gegevens zijn ingevuld{demo ? ' (in de CRM-simulatie: in CRM)' : ''}.</p>
       </div>
 
       <div className="flex flex-wrap gap-1 border-b border-gray-200">
@@ -87,7 +91,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
                   {taken.length === 0 && <p className="text-xs text-gray-400">Geen openstaande taken</p>}
                   {taken.map((p) => (
                     <Link key={p.id} href={`/proces/${p.id}`} className="block rounded-lg border border-gray-200 bg-white p-3 hover:border-blue-300">
-                      <p className="text-xs text-gray-500">{p.deal.dealNummer} · {p.deal.klantNaam}</p>
+                      <p className="text-xs text-gray-500">{p.kop.nummer} · {p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}</p>
                       <p className="text-sm font-medium text-gray-800">{STAPPEN[p.stap].label}</p>
                       <p className="mt-1 flex items-center gap-2 text-[11px] text-gray-500">
                         {STAPPEN[p.stap].termijn && <span>{STAPPEN[p.stap].termijn} · {STAPPEN[p.stap].dagen} wd</span>}
@@ -106,7 +110,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
       {deel === 'meldingen' && (
         <div className="rounded-xl border border-gray-200 bg-white">
           <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm">
-            <span className="text-gray-500">Meldingen (Teams + e-mail, nagespeeld) voor</span>
+            <span className="text-gray-500">Meldingen voor</span>
             <select value={rol} onChange={(e) => setRol(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
               <option value="all">alle afdelingen</option>
               {['commercie', 'legal', 'notaris', 'finance'].map((r) => <option key={r} value={r}>{ROLLEN[r].label}</option>)}
@@ -120,7 +124,10 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
                   <I className={`w-4 h-4 mt-0.5 ${cls}`} />
                   <div className="flex-1">
                     <p className="text-gray-800">{m.tekst}</p>
-                    <p className="text-xs text-gray-400">{tijd(m.at)} · <Link href={`/proces/${m.procesId}`} className="text-blue-700 hover:underline">{m.deal}</Link></p>
+                    <p className="text-xs text-gray-400">{tijd(m.at)} · <Link href={`/proces/${m.procesId}`} className="text-blue-700 hover:underline">{m.nummer}</Link>
+                      {m.verzondenOp && <span className="text-emerald-700"> · e-mail verstuurd aan {m.aan}</span>}
+                      {m.mailFout && <span className="text-red-600"> · niet gemaild: {m.mailFout}</span>}
+                    </p>
                   </div>
                 </li>
               )
@@ -137,15 +144,15 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
             <tbody className="divide-y divide-gray-100">
               {processen.map((p) => (
                 <tr key={p.id}>
-                  <td className="px-4 py-2"><Link href={`/proces/${p.id}`} className="text-blue-700 hover:underline">{p.deal.dealNummer}</Link><span className="block text-xs text-gray-500">{p.deal.klantNaam}</span></td>
-                  <td className="px-4 py-2">{p.deal.onderwerp}</td>
+                  <td className="px-4 py-2"><Link href={`/proces/${p.id}`} className="text-blue-700 hover:underline">{p.kop.nummer}</Link><span className="block text-xs text-gray-500">{p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}</span></td>
+                  <td className="px-4 py-2">{p.kop.onderwerp}</td>
                   <td className="px-4 py-2">{STAPPEN[p.stap]?.label}</td>
                   <td className="px-4 py-2">{ROLLEN[STAPPEN[p.stap]?.rol]?.label}</td>
                   <td className="px-4 py-2 text-gray-500">{tijd(p.createdAt)}</td>
-                  <td className="px-4 py-2">{p.deal.contractNummer ? <Link href={`/contracts/${p.deal.contractId}`} className="text-blue-700 hover:underline">{p.deal.contractNummer}</Link> : '—'}</td>
+                  <td className="px-4 py-2">{p.kop.contractNummer ? <Link href={`/contracts/${p.kop.contractId}`} className="text-blue-700 hover:underline">{p.kop.contractNummer}</Link> : '—'}</td>
                 </tr>
               ))}
-              {processen.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Nog geen processen. Start er een vanuit <Link href="/crm" className="text-blue-700 underline">CRM</Link>.</td></tr>}
+              {processen.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Nog geen processen. Start een <Link href="/proces/nieuw" className="text-blue-700 underline">nieuwe contractaanvraag</Link>{demo && <> of een deal in <Link href="/crm" className="text-blue-700 underline">CRM (simulatie)</Link></>}.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -205,7 +212,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements }) 
                     <tr key={b.id} className="align-top">
                       <td className="px-4 py-2 font-mono text-xs text-gray-500 w-24">{b.id}</td>
                       <td className="px-4 py-2 font-medium text-gray-800 w-[40%]">{b.titel}</td>
-                      <td className="px-4 py-2 w-20"><span className={`rounded px-1.5 py-0.5 text-xs ${b.moscow === 'Must' ? 'bg-red-50 text-red-700' : b.moscow === 'Should' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{b.moscow}</span></td>
+                      <td className="px-4 py-2 w-20"><span className={`rounded px-1.5 py-0.5 text-xs ${b.moscow === 'Must' ? 'bg-red-50 text-red-700' : b.moscow === 'Should' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{b.moscow}</span>{b.status === 'gebouwd' && <span className="mt-1 block text-[11px] font-medium text-emerald-700">Gebouwd</span>}</td>
                       <td className="px-4 py-2 text-xs text-gray-600">{b.waarom}</td>
                     </tr>
                   ))}

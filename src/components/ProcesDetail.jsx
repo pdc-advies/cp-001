@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Clock, Mail, Bell, AlertTriangle, CheckCircle2, GitBranch, Cpu, Building2, Flag, ExternalLink } from 'lucide-react'
 import ProcesDiagram from './ProcesDiagram'
-import { AANVRAAG_VELDEN, FACTUURPERIODES, ROLLEN, STAPPEN, ontbrekendeAanvraagVelden } from '@/lib/proces/definitie'
+import { FACTUURPERIODES, ROLLEN, STAPPEN } from '@/lib/proces/definitie'
 
 const input = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500'
 const knop = 'rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-60'
@@ -26,9 +26,10 @@ function Veld({ label, children }) {
   return <label className="block"><span className="block text-xs font-medium text-gray-500 mb-1">{label}</span>{children}</label>
 }
 
-export default function ProcesDetail({ proces, klanten, btwCodes }) {
+export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }) {
   const router = useRouter()
-  const { deal, gegevens: g } = proces
+  const { aanvraag: a, gegevens: g } = proces
+  const crm = a.bron === 'crm'
   const stap = STAPPEN[proces.stap]
   const [bezig, setBezig] = useState(false)
   const [fout, setFout] = useState(null)
@@ -51,19 +52,19 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
   const herinnerd = inStap.some((e) => e.soort === 'herinnering')
   const geescaleerd = inStap.some((e) => e.soort === 'escalatie')
   const laatsteVraag = [...proces.gebeurtenissen].reverse().find((e) => e.soort === 'beslissing' && /Nee/.test(e.tekst))
-  const mist = ontbrekendeAanvraagVelden({ ...deal, startDatum: deal.startDatum })
-  const jaarwaarde = deal.m2 && deal.prijsPerM2 ? Math.round(deal.m2 * deal.prijsPerM2 * 100) / 100 : ''
-  const codeVoorstel = deal.land === 'BE' ? 'C' : String(g.debiteur?.naam ?? deal.klantNaam ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
-  const suggesties = klanten.filter((k) => deal.klantNaam && k.name.toLowerCase().includes(deal.klantNaam.toLowerCase().split(' ')[0])).slice(0, 5)
-  const crmLink = <Link href={`/crm?deal=${deal.id}`} className="text-blue-700 underline">aanvullen in CRM</Link>
+  const mist = a.mist
+  const jaarwaarde = a.jaarwaarde ?? ''
+  const codeVoorstel = a.land === 'BE' ? 'C' : String(g.debiteur?.naam ?? a.klant ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
+  const suggesties = klanten.filter((k) => a.klant && k.name.toLowerCase().includes(a.klant.toLowerCase().split(' ')[0])).slice(0, 5)
+  const crmLink = <Link href={a.bewerkHref} className="text-blue-700 underline">{a.bewerkLabel}</Link>
 
   const taak = {
     aanvraag: (
       <>
-        <p className="text-sm text-gray-600">De aanvraag wordt gevuld vanuit CRM (de bron voor relaties). Controleer of alles compleet is en stuur hem naar Legal.</p>
+        <p className="text-sm text-gray-600">{crm ? 'De aanvraag wordt gevuld vanuit CRM (de bron voor relaties).' : 'De gegevens staan op het conceptcontract; vul ze daar aan.'} Controleer of alles compleet is en stuur de aanvraag naar Legal.</p>
         <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-sm">
-          {Object.entries(AANVRAAG_VELDEN).map(([k, l]) => (
-            <div key={k}><dt className="text-xs text-gray-500">{l}</dt><dd className={deal[k] == null || deal[k] === '' ? 'text-red-600' : 'text-gray-800'}>{deal[k] ?? 'ontbreekt'}</dd></div>
+          {a.velden.map(([l, w]) => (
+            <div key={l}><dt className="text-xs text-gray-500">{l}</dt><dd className={w == null ? 'text-red-600' : 'text-gray-800'}>{w ?? 'ontbreekt'}</dd></div>
           ))}
         </dl>
         {mist.length > 0 && <p className="text-sm text-amber-800">Niet compleet: {mist.join(', ')} — {crmLink}.</p>}
@@ -81,7 +82,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
     ontbrekend: (
       <>
         {laatsteVraag && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{laatsteVraag.tekst}</p>}
-        <p className="text-sm text-gray-600">Vul de gegevens zo nodig aan in CRM ({crmLink}) en geef aan wat je hebt aangeleverd.</p>
+        <p className="text-sm text-gray-600">Vul de gegevens zo nodig aan ({crmLink}) en geef aan wat je hebt aangeleverd.</p>
         <Veld label="Wat heb je aangeleverd?"><textarea rows={2} value={v.toelichting ?? ''} onChange={zet('toelichting')} className={input} /></Veld>
         <button disabled={bezig} onClick={() => doe('aangeleverd')} className={primair}>Aangeleverd, terug naar Legal</button>
       </>
@@ -107,10 +108,10 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
     ),
     docusign: (
       <>
-        <p className="text-sm text-gray-600">Het contract staat in DocuSign. Zodra beide partijen hebben getekend, bevestigt DocuSign het contract in het portaal (hier nagespeeld).</p>
+        <p className="text-sm text-gray-600">{crm ? 'Het contract staat in DocuSign. Zodra beide partijen hebben getekend, bevestigt DocuSign het contract in het portaal (hier nagespeeld).' : 'Registreer dat beide partijen hebben getekend. De koppeling met DocuSign volgt later (iteratie 3).'}</p>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.klant} onChange={zet('klant')} /> Klant heeft getekend</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.nsp} onChange={zet('nsp')} /> NSP heeft getekend</label>
-        <button disabled={bezig} onClick={() => doe('getekend')} className={primair}>DocuSign-bevestiging verwerken</button>
+        <button disabled={bezig} onClick={() => doe('getekend')} className={primair}>{crm ? 'DocuSign-bevestiging verwerken' : 'Ondertekening registreren'}</button>
       </>
     ),
     notaris: (
@@ -125,19 +126,19 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
     ),
     debiteur: (
       <>
-        <p className="text-sm text-gray-600">Bestaat de klant al als debiteur in Unit4? Zo niet, vraag de debiteur aan vanuit CRM. <span className="text-orange-700">Wie de debiteur aanmaakt en goedkeurt is nog in onderzoek.</span></p>
+        <p className="text-sm text-gray-600">Bestaat de klant al als debiteur in Unit4? Zo niet, vraag de debiteur aan. <span className="text-orange-700">Wie de debiteur aanmaakt en goedkeurt is nog in onderzoek.</span></p>
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
             <Veld label="Bestaande debiteur (debiteurnummer)">
-              <input list="debiteuren" value={v.debiteurnummer ?? deal.debiteurnummer ?? ''} onChange={zet('debiteurnummer')} className={input} />
+              <input list="debiteuren" value={v.debiteurnummer ?? a.debiteurnummer ?? ''} onChange={zet('debiteurnummer')} className={input} />
               <datalist id="debiteuren">{klanten.map((k) => <option key={k.debiteurnummer} value={k.debiteurnummer}>{k.name}</option>)}</datalist>
             </Veld>
             {suggesties.length > 0 && <p className="text-xs text-gray-500">Mogelijk: {suggesties.map((k) => `${k.debiteurnummer} ${k.name}`).join(' · ')}</p>}
-            <button disabled={bezig} onClick={() => doe('bestaand', { debiteurnummer: v.debiteurnummer ?? deal.debiteurnummer })} className={primair}>Debiteur bestaat</button>
+            <button disabled={bezig} onClick={() => doe('bestaand', { debiteurnummer: v.debiteurnummer ?? a.debiteurnummer })} className={primair}>Debiteur bestaat</button>
           </div>
           <div className="space-y-2">
-            <Veld label="Nieuwe debiteur aanvragen (naam)"><input value={v.naam ?? deal.klantNaam ?? ''} onChange={zet('naam')} className={input} /></Veld>
-            <button disabled={bezig} onClick={() => doe('aanvragen', { naam: v.naam ?? deal.klantNaam })} className={secundair}>Aanvragen in Unit4</button>
+            <Veld label="Nieuwe debiteur aanvragen (naam)"><input value={v.naam ?? a.klant ?? ''} onChange={zet('naam')} className={input} /></Veld>
+            <button disabled={bezig} onClick={() => doe('aanvragen', { naam: v.naam ?? a.klant })} className={secundair}>Aanvragen in Unit4</button>
           </div>
         </div>
       </>
@@ -159,7 +160,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
             </select>
           </Veld>
           <Veld label="Bankgarantie (€, optioneel)"><input type="number" step="any" value={v.bankgarantie ?? ''} onChange={zet('bankgarantie')} className={input} /></Veld>
-          <Veld label={deal.land === 'BE' ? 'Code contractnummer (letter of Romeins cijfer)' : 'Klantcode contractnummer (2–6 letters)'}>
+          <Veld label={a.land === 'BE' ? 'Code contractnummer (letter of Romeins cijfer)' : 'Klantcode contractnummer (2–6 letters)'}>
             <input value={v.nummerCode ?? codeVoorstel} onChange={zet('nummerCode')} className={input} />
           </Veld>
           <Veld label="Verplichtingen (optioneel)"><input value={v.verplichtingen ?? ''} onChange={zet('verplichtingen')} className={input} /></Veld>
@@ -190,13 +191,15 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
       <div className="flex items-center gap-4">
         <Link href="/proces" className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg" title="Terug naar het contractproces"><ArrowLeft className="w-5 h-5" /></Link>
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">{deal.onderwerp ?? 'Contractaanvraag'}</h1>
-          <p className="text-sm text-gray-500">{deal.dealNummer} · {deal.klantNaam ?? 'klant onbekend'}{deal.contractNummer && <> · contract <Link href={`/contracts/${deal.contractId}`} className="text-blue-700 hover:underline">{deal.contractNummer}</Link></>}</p>
+          <h1 className="text-xl font-semibold text-gray-900">{a.onderwerp ?? 'Contractaanvraag'}</h1>
+          <p className="text-sm text-gray-500">{crm ? `${a.nummer} (CRM-simulatie)` : a.contractNummer ? 'Contractaanvraag' : `Contractaanvraag ${a.nummer}`} · {a.klant ?? 'klant onbekend'}{a.contractNummer && <> · contract <Link href={`/contracts/${a.contractId}`} className="text-blue-700 hover:underline">{a.contractNummer}</Link></>}</p>
         </div>
-        <Link href={`/crm?deal=${deal.id}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">Deal in CRM <ExternalLink className="w-3.5 h-3.5" /></Link>
+        {crm
+          ? <Link href={`/crm?deal=${a.dealId}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">Deal in CRM <ExternalLink className="w-3.5 h-3.5" /></Link>
+          : <Link href={`/contracts/${a.contractId}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">{a.contractNummer ? 'Contract' : 'Conceptcontract'} openen <ExternalLink className="w-3.5 h-3.5" /></Link>}
       </div>
 
-      <ProcesDiagram huidig={proces.stap} bezocht={bezocht} handtekening={g.handtekening ?? null} />
+      <ProcesDiagram huidig={proces.stap} bezocht={bezocht} handtekening={g.handtekening ?? null} zonderCrm={!crm} />
 
       <div className="grid grid-cols-3 gap-5">
         <div className="col-span-2 rounded-xl border border-gray-200 bg-white p-5 space-y-4">
@@ -205,7 +208,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
               <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
               <div>
                 <h2 className="font-semibold text-gray-900">Contract actief</h2>
-                <p className="text-sm text-gray-600">Contract <Link href={`/contracts/${deal.contractId}`} className="text-blue-700 underline">{deal.contractNummer}</Link> staat actief in het portaal en de facturatie loopt per {g.financieel?.factuurperiode?.toLowerCase()}. Nummer en link staan bij de deal in <Link href="/crm" className="text-blue-700 underline">CRM</Link>; Commercie en Finance hebben een melding gekregen.</p>
+                <p className="text-sm text-gray-600">Contract <Link href={`/contracts/${a.contractId}`} className="text-blue-700 underline">{a.contractNummer}</Link> staat actief in het portaal en de facturatie loopt per {g.financieel?.factuurperiode?.toLowerCase()}.{crm ? <> Nummer en link staan bij de deal in <Link href="/crm" className="text-blue-700 underline">CRM</Link>;</> : ''} Commercie en Finance hebben een melding gekregen.</p>
               </div>
             </div>
           ) : (
@@ -215,7 +218,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
                 <h2 className="font-semibold text-gray-900">{stap.label}</h2>
                 <span className="text-xs text-gray-500">[{stap.systeem}]</span>
               </div>
-              {stap.termijn && (
+              {stap.termijn && demo && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-900">
                   <Clock className="w-4 h-4" />
                   <span>Termijn {stap.termijn}: {stap.dagen} werkdagen (aanname; nog vast te stellen). In deze stap sinds {tijd(proces.stapSinds)}.</span>
@@ -240,6 +243,8 @@ export default function ProcesDetail({ proces, klanten, btwCodes }) {
                   <div>
                     <p className="text-gray-800">{e.tekst}</p>
                     <p className="text-gray-400">{tijd(e.at)}{e.door && e.door !== 'systeem' ? ` · ${e.door}` : e.door === 'systeem' ? ' · automatisch' : ''}</p>
+                    {e.verzondenOp && <p className="text-emerald-700">E-mail verstuurd aan {e.aan}</p>}
+                    {e.mailFout && <p className="text-red-600">Niet gemaild: {e.mailFout}</p>}
                   </div>
                 </li>
               )

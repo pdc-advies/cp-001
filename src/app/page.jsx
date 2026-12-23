@@ -7,10 +7,13 @@ export default async function ContractsPage() {
   let serialized = []
   let customers = []
   try {
-    const [contracts, rawCustomers] = await Promise.all([
+    const [contracts, rawCustomers, lopend] = await Promise.all([
       prisma.contract.findMany({ orderBy: { id: 'desc' } }),
       prisma.customer.findMany({ orderBy: { debiteurnummer: 'asc' } }),
+      // Lopende contractaanvragen: welke stap en welke afdeling aan zet is
+      prisma.contractProces.findMany({ where: { contractId: { not: null }, stap: { not: 'afgerond' } }, select: { id: true, contractId: true, stap: true } }),
     ])
+    const procesVan = Object.fromEntries(lopend.map((p) => [p.contractId, { id: p.id, stap: p.stap }]))
     const d = v => v instanceof Date ? v.toISOString() : (v ?? null)
     serialized = contracts.map(c => ({
       ...c,
@@ -20,6 +23,7 @@ export default async function ContractsPage() {
       invoiceEndDate: d(c.invoiceEndDate),
       createdAt: d(c.createdAt),
       updatedAt: d(c.updatedAt),
+      proces: procesVan[c.id] ?? null,
     }))
     customers = rawCustomers
   } catch {
