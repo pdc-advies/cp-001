@@ -35,7 +35,8 @@ function Row({ label, value, strong = false }) {
 
 // Facturatie van één contract: wat het contract oplevert, de facturen en de ontvangen belastingaanslagen.
 // Rekent met de opgeslagen contractgegevens; wijzigen gebeurt in het formulier hierboven.
-export default function ContractBilling({ contract, btwCodes, indexen = null }) {
+export default function ContractBilling({ contract, btwCodes, indexen = null, nietOpgeslagen = [], onOpslaan, opslaanBezig = false, opslaanFout = null }) {
+  const wachtOpOpslaan = nietOpgeslagen.length > 0
   const [invoices, setInvoices] = useState(null)
   const [year, setYear] = useState(new Date().getFullYear())
   const [index, setIndex] = useState(0)
@@ -106,6 +107,19 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
   return (
     <section id="facturatie" className="space-y-4 scroll-mt-20">
       <h2 className="text-lg font-semibold text-gray-900">Facturatie</h2>
+      {wachtOpOpslaan && (
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
+          <span className="flex-1 min-w-64">
+            Niet opgeslagen: <strong>{nietOpgeslagen.join(', ')}</strong>. De facturatie hieronder rekent nog met de opgeslagen gegevens; sla eerst op om nieuwe facturen te maken.
+            {opslaanFout && <span className="block text-red-700">Opslaan mislukt: {opslaanFout}</span>}
+          </span>
+          {onOpslaan && (
+            <button type="button" onClick={onOpslaan} disabled={opslaanBezig} className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">
+              {opslaanBezig ? 'Opslaan…' : 'Opslaan'}
+            </button>
+          )}
+        </div>
+      )}
       {error && <div className="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
 
       <div className="grid lg:grid-cols-2 gap-4 items-start">
@@ -154,7 +168,7 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
               )}
               <button
                 onClick={() => act('/api/invoices', 'POST', { contractId: contract.id, year, index: period.index })}
-                disabled={busy || Boolean(preview?.error) || contract.status === 'draft' || contract.onHold}
+                disabled={busy || Boolean(preview?.error) || contract.status === 'draft' || contract.onHold || wachtOpOpslaan}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
               >
                 <FileText className="w-4 h-4" />
@@ -232,7 +246,7 @@ export default function ContractBilling({ contract, btwCodes, indexen = null }) 
           {corrigeert && <p className="text-xs text-amber-700">Aanslagjaar {taxYear} is geboekt voor {eur(bestaand.subtotal)}. Een nieuw bedrag geeft een creditfactuur en een nieuwe factuur.</p>}
           <button
             onClick={createTax}
-            disabled={busy || Boolean(taxPreview.error) || (bestaand && !corrigeert) || zelfdeBedrag || contract.status === 'draft'}
+            disabled={busy || Boolean(taxPreview.error) || (bestaand && !corrigeert) || zelfdeBedrag || contract.status === 'draft' || wachtOpOpslaan}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
           >
             <FileText className="w-4 h-4" />

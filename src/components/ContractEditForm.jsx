@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Save, Map as MapIcon, FileText } from 'lucide-react'
+import { ArrowLeft, Save, Map as MapIcon, FileText, X, Check } from 'lucide-react'
 import ContractNotes from './ContractNotes'
 import ContractHistory from './ContractHistory'
 import BtwCodeSelect from './BtwCodeSelect'
@@ -14,6 +14,17 @@ import Link from 'next/link'
 import { formuleControle, geindexeerdePrijs, indexKaart, indexTekst } from '@/lib/indexatie'
 import opcentiemen from '@/lib/opcentiemen.json'
 import { resterend } from '@/lib/looptijd'
+import { VELD_LABELS } from '@/lib/contractVelden'
+import { LAATSTE_KEY } from '@/lib/weergave'
+
+// Velden waarmee de facturatie rekent; zolang die niet zijn opgeslagen, toont de facturatie nog de oude waarden
+const FACTUURVELDEN = ['btwCode', 'm2', 'pricePerM2', 'fixedPrice', 'contractValue', 'invoiceFrequency', 'startDate', 'endDate', 'invoiceStartDate', 'invoiceEndDate', 'indexatie', 'basePricePerM2', 'baseIndexYear', 'indexSeries', 'grootboekNieuw', 'invoiceRef', 'contractType', 'status', 'onHold', 'kadastraalInkomen', 'wozWaarde', 'ozbTarief']
+const gelijk = (a, b) => {
+  const x = String(a ?? '').trim()
+  const y = String(b ?? '').trim()
+  if (x === y) return true
+  return x !== '' && y !== '' && !isNaN(x) && !isNaN(y) && Number(x) === Number(y)
+}
 
 const inputClass = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 const labelClass = 'block text-xs font-medium text-gray-500 mb-1'
@@ -88,6 +99,28 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
   })
   const [nummerBezet, setNummerBezet] = useState(null)
 
+  // Stand van het formulier bij openen of laatste keer opslaan; alles wat daarvan afwijkt is nog niet opgeslagen
+  const [basis, setBasis] = useState(form)
+  const gewijzigd = Object.keys(form).filter(k => !gelijk(form[k], basis[k])).map(k => VELD_LABELS[k] ?? k)
+  const [opgeslagenOm, setOpgeslagenOm] = useState(null)
+  const [verlaten, setVerlaten] = useState(null) // doel-URL als je wilt sluiten met niet-opgeslagen wijzigingen
+
+  // Laatst geopende contract onthouden, zodat de contractenlijst het bij terugkomst markeert
+  useEffect(() => {
+    try { sessionStorage.setItem(LAATSTE_KEY, String(contract.id)) } catch {}
+  }, [contract.id])
+
+  // Browser waarschuwt bij sluiten of herladen van het tabblad met niet-opgeslagen wijzigingen
+  const heeftWijzigingen = gewijzigd.length > 0
+  useEffect(() => {
+    if (!heeftWijzigingen) return
+    const waarschuw = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', waarschuw)
+    return () => window.removeEventListener('beforeunload', waarschuw)
+  }, [heeftWijzigingen])
+
+  const ga = doel => (heeftWijzigingen ? setVerlaten(doel) : router.push(doel))
+
   // Bestaat het nummer al bij een ander contract? Wordt bij opslaan ook op de server gecontroleerd.
   const controleerNummer = async () => {
     const n = form.contractNumber.trim()
@@ -125,8 +158,16 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
   const basePrice = m2Val && ppmVal ? m2Val * ppmVal : null
   const indexedPrice = basePrice && idxVal ? basePrice * idxVal : null
 
-  const handleSubmit = async e => {
+  const nietOpgeslagen = FACTUURVELDEN.filter(f => !gelijk(form[f], contract[f])).map(f => VELD_LABELS[f] ?? f)
+
+  const handleSubmit = e => {
     e.preventDefault()
+    opslaan()
+  }
+
+  // Opslaan houdt je in het contract; daarna: optioneel doel-URL (bij "Opslaan en sluiten")
+  const opslaan = async ({ daarna = null } = {}) => {
+    const bewaard = form
     if (form.onHold && !form.onHoldReason.trim()) return setError('Vul de reden in waarom de facturatie on hold staat')
     if (afwijkendeDatums && datumsGewijzigd && !form.invoiceDateReason.trim()) return setError('Vul de reden in voor de afwijkende factuurdatums')
     setSaving(true)
@@ -159,7 +200,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
         notes: form.notes || null,
         vervolgStatus: form.vervolgStatus || null,
         gereserveerdVoor: form.vervolgStatus === 'gereserveerd' ? form.gereserveerdVoor || null : null,
-        customerName: matchedCustomer?.name ?? form.debiteurnummer ?? contract.customerName,
+        // Zonder gekoppelde klant blijft de huidige naam staan (een leeg debiteurnummer wiste die eerder)
+        customerName: matchedCustomer?.name ?? (form.debiteurnummer || contract.customerName),
       }
       const res = await fetch(`/api/contracts/${contract.id}`, {
         method: 'PUT',
@@ -170,7 +212,12 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
         const d = await res.json()
         throw new Error(d.error || 'Fout bij opslaan')
       }
-      router.push(returnTo)
+      setBasis(bewaard)
+      setVerlaten(null)
+      if (daarna) return router.push(daarna)
+      setOpgeslagenOm(new Date())
+      router.refresh()
+      setSaving(false)
     } catch (err) {
       setError(err.message)
       setSaving(false)
@@ -183,22 +230,22 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
       <div className="flex items-center gap-4 mb-6">
         <button
           type="button"
-          onClick={() => router.push(returnTo)}
+          onClick={() => ga(returnTo)}
           title={returnTo === '/' ? 'Terug naar contracten' : 'Terug naar de kaart'}
           className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Contract bewerken</h1>
+          <h1 className="text-xl font-semibold text-gray-900 whitespace-nowrap">Contract bewerken</h1>
           <p className="text-sm text-gray-400">{contract.contractNumber}</p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={() => router.push(`/kaart?contract=${contract.id}`)}
-            title="Dit contract op de kaart bekijken (niet-opgeslagen wijzigingen gaan verloren)"
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+            onClick={() => ga(`/kaart?contract=${contract.id}`)}
+            title="Dit contract op de kaart bekijken"
+            className="inline-flex items-center gap-2 px-3 py-2 whitespace-nowrap text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
           >
             <MapIcon className="w-4 h-4" />
             Toon op kaart
@@ -207,14 +254,30 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
             <button
               type="button"
               onClick={() => document.getElementById('facturatie')?.scrollIntoView({ behavior: 'smooth' })}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+              className="inline-flex items-center gap-2 px-3 py-2 whitespace-nowrap text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
             >
               <FileText className="w-4 h-4" />
               Factureren
             </button>
           )}
-          <button type="button" onClick={() => router.push(returnTo)} className="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
-            Annuleren
+          {heeftWijzigingen ? (
+            <span className="text-xs text-amber-700 whitespace-nowrap" title={gewijzigd.join(', ')}>
+              {gewijzigd.length === 1 ? '1 wijziging' : `${gewijzigd.length} wijzigingen`} niet opgeslagen
+            </span>
+          ) : opgeslagenOm && (
+            <span className="inline-flex items-center gap-1 text-xs text-emerald-700 whitespace-nowrap">
+              <Check className="w-3.5 h-3.5" />
+              Opgeslagen {opgeslagenOm.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => ga(returnTo)}
+            title={returnTo === '/' ? 'Contract sluiten en terug naar de contractenlijst' : 'Contract sluiten en terug naar de kaart'}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+          >
+            <X className="w-4 h-4" />
+            Sluiten
           </button>
           <button
             onClick={handleSubmit}
@@ -226,6 +289,23 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
           </button>
         </div>
       </div>
+
+      {verlaten && (
+        <div className="mb-4 px-4 py-3 bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-lg flex flex-wrap items-center gap-3">
+          <span className="mr-auto">
+            <strong>Niet opgeslagen:</strong> {gewijzigd.join(', ')}. Wat wil je doen?
+          </span>
+          <button type="button" onClick={() => opslaan({ daarna: verlaten })} disabled={saving} className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-60">
+            Opslaan en sluiten
+          </button>
+          <button type="button" onClick={() => router.push(verlaten)} className="px-3 py-1.5 text-sm text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50">
+            Sluiten zonder opslaan
+          </button>
+          <button type="button" onClick={() => setVerlaten(null)} className="px-3 py-1.5 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+            Blijven
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>
@@ -515,7 +595,7 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
 
       {demo && (
         <div className="mt-8">
-          <ContractBilling contract={contract} btwCodes={btwCodes} indexen={indexen} />
+          <ContractBilling contract={contract} btwCodes={btwCodes} indexen={indexen} nietOpgeslagen={nietOpgeslagen} onOpslaan={() => opslaan()} opslaanBezig={saving} opslaanFout={error} />
         </div>
       )}
     </div>

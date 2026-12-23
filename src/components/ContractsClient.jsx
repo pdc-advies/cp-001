@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { Plus, Download, Pencil, Trash2, FileText, Upload, AlertTriangle, ChevronDown, ChevronRight, MapPin, History } from 'lucide-react'
 import ContractModal from './ContractModal'
 import SmartSearch, { useUrlQuery } from './SmartSearch'
@@ -8,6 +8,7 @@ import { searchRecords } from '@/lib/search'
 import { contractSchema, landVan } from '@/lib/searchSchemas'
 import { annualPrice } from '@/lib/invoicing'
 import { AFLOPEND_MAANDEN, loptAf, resterend } from '@/lib/looptijd'
+import { WEERGAVE_KEY, LAATSTE_KEY } from '@/lib/weergave'
 
 const STATUS_CONFIG = {
   active: {
@@ -70,6 +71,31 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleting_all, setDeletingAll] = useState(false)
   const [collapsed, setCollapsed] = useState(new Set())
+  const [laatsteId, setLaatsteId] = useState(null)
+
+  // Weergave (zoekterm, filters, ingeklapte groepen) bewaren voor dit tabblad, zodat die er nog staat
+  // als je terugkomt uit een contract; het laatst geopende contract wordt gemarkeerd en in beeld gebracht
+  const hersteld = useRef(false)
+  useEffect(() => {
+    try {
+      const w = JSON.parse(sessionStorage.getItem(WEERGAVE_KEY) || 'null')
+      if (w) {
+        if (w.status) setStatusFilter(w.status)
+        if (w.type) setTypeFilter(w.type)
+        if (w.land) setLandFilter(w.land)
+        if (Array.isArray(w.collapsed)) setCollapsed(new Set(w.collapsed))
+        if (w.q && !new URLSearchParams(window.location.search).get('q')) setSearch(w.q)
+      }
+      const id = parseInt(sessionStorage.getItem(LAATSTE_KEY))
+      if (id) setLaatsteId(id)
+    } catch {}
+    hersteld.current = true
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!hersteld.current) return
+    sessionStorage.setItem(WEERGAVE_KEY, JSON.stringify({ q: search, status: statusFilter, type: typeFilter, land: landFilter, collapsed: [...collapsed] }))
+  }, [search, statusFilter, typeFilter, landFilter, collapsed])
   const fileInputRef = useRef(null)
 
   const contractTypes = useMemo(() => {
@@ -131,6 +157,23 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
           s + (c.fixedPrice ? (c.contractValue || 0) : (c.m2 != null && c.pricePerM2 != null ? c.m2 * c.pricePerM2 : c.contractValue || 0)), 0)
       }))
   }, [filtered])
+
+  // Groep van het laatst geopende contract openklappen en het contract eenmalig in beeld scrollen
+  const gescrold = useRef(false)
+  useEffect(() => {
+    if (!laatsteId || gescrold.current) return
+    const groep = grouped.find(g => g.contracts.some(c => c.id === laatsteId))
+    if (!groep) return
+    if (collapsed.has(groep.debiteur)) {
+      setCollapsed(prev => { const n = new Set(prev); n.delete(groep.debiteur); return n })
+      return
+    }
+    const rij = document.getElementById(`contract-${laatsteId}`)
+    if (rij) {
+      gescrold.current = true
+      rij.scrollIntoView({ block: 'center' })
+    }
+  }, [laatsteId, grouped, collapsed])
 
   const toggleGroup = (key) => setCollapsed(prev => {
     const next = new Set(prev)
@@ -483,9 +526,14 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
                   })()}
                   {/* Contract rows */}
                   {!isCollapsed && groupContracts.map(contract => (
-                    <tr key={contract.id} className="hover:bg-gray-50 transition-colors border-t border-gray-100">
+                    <tr
+                      key={contract.id}
+                      id={`contract-${contract.id}`}
+                      className={`transition-colors border-t border-gray-100 ${contract.id === laatsteId ? 'bg-amber-50 hover:bg-amber-100 shadow-[inset_3px_0_0_0_#f59e0b]' : 'hover:bg-gray-50'}`}
+                    >
                       <td className="pl-10 pr-4 py-2.5 font-medium text-gray-800 whitespace-nowrap">
                         {contract.contractNumber}
+                        {contract.id === laatsteId && <span className="block text-xs font-normal text-amber-700">Laatst geopend</span>}
                         {hitNotes[contract.id]?.map(n => (
                           <span key={n} className="block text-xs font-normal text-emerald-700">{n}</span>
                         ))}
@@ -515,7 +563,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
                           ? new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 0 }).format(contract.m2)
                           : '—'}
                       </td>
-                      <td className="sticky right-0 bg-white px-3 py-2.5 shadow-[-8px_0_8px_-4px_rgba(0,0,0,0.04)]">
+                      <td className={`sticky right-0 ${contract.id === laatsteId ? 'bg-amber-50' : 'bg-white'} px-3 py-2.5 shadow-[-8px_0_8px_-4px_rgba(0,0,0,0.04)]`}>
                         <div className="flex items-center justify-end gap-1">
                           <span className="text-sm font-medium text-gray-700 whitespace-nowrap mr-1">
                             {contract.m2 != null && contract.pricePerM2 != null

@@ -14,7 +14,8 @@ export async function PUT(request, { params }) {
     const contract = await wijzigMetHistorie(id, {
         ...extraVelden(body),
         contractNumber: String(body.contractNumber).trim(),
-        customerName: body.customerName,
+        // Een lege naam overschrijft de bestaande niet (undefined = ongewijzigd)
+        customerName: String(body.customerName ?? '').trim() || undefined,
         kostenplaats: body.kostenplaats ?? null,
         description: body.description ?? null,
         startDate: new Date(body.startDate),
