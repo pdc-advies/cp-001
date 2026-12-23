@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import ExcelJS from 'exceljs'
 import { author } from '@/lib/authUser'
 import { aangemaakt } from '@/lib/server/contractHistory'
+import { normNummer } from '@/lib/contractNumbering'
 
 function parseDate(val) {
   if (!val) return null
@@ -114,13 +115,25 @@ export async function POST(request) {
       })
     }
 
+    // De import maakt alleen nieuwe contracten. Een nummer dat al bestaat (of twee keer in het bestand staat) wordt overgeslagen,
+    // net als bij handmatig aanmaken: contractnummers zijn uniek, ongeacht hoofdletters en spaties.
+    const bestaand = new Set((await prisma.contract.findMany({ select: { contractNumber: true } })).map((c) => normNummer(c.contractNumber)))
+    const nieuweRijen = []
+    const overgeslagen = []
+    for (const r of rows) {
+      const n = normNummer(r.contractNumber)
+      if (bestaand.has(n)) { overgeslagen.push(r.contractNumber); continue }
+      bestaand.add(n)
+      nieuweRijen.push(r)
+    }
+
     const user = author(request)
     const created = await prisma.$transaction(async (tx) => {
-      const nieuw = await tx.contract.createManyAndReturn({ data: rows, select: { id: true, contractNumber: true } })
+      const nieuw = await tx.contract.createManyAndReturn({ data: nieuweRijen, select: { id: true, contractNumber: true } })
       await tx.contractChange.createMany({ data: nieuw.map((c) => aangemaakt(c, 'import', user)) })
       return nieuw.length
     })
-    return NextResponse.json({ created, failed: rows.length - created })
+    return NextResponse.json({ created, skipped: overgeslagen.length, skippedNumbers: overgeslagen.slice(0, 20) })
   } catch (err) {
     console.error('Import error', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

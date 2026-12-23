@@ -399,7 +399,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
         <div className={`mb-4 px-4 py-3 rounded-lg text-sm border ${importResult.error ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'}`}>
           {importResult.error
             ? `Import fout: ${importResult.error}`
-            : `Import klaar — ${importResult.created} aangemaakt, ${importResult.updated} bijgewerkt${importResult.failed ? `, ${importResult.failed} mislukt` : ''}`
+            : `Import klaar: ${importResult.created} ${importResult.created === 1 ? 'contract' : 'contracten'} aangemaakt${importResult.skipped ? `, ${importResult.skipped} overgeslagen omdat het contractnummer al bestaat (${importResult.skippedNumbers.join(', ')}${importResult.skipped > importResult.skippedNumbers.length ? ', …' : ''})` : ''}.`
           }
           <button onClick={() => setImportResult(null)} className="ml-3 underline opacity-70 hover:opacity-100">sluiten</button>
         </div>
