@@ -14,6 +14,16 @@ import Link from 'next/link'
 import { formuleControle, geindexeerdePrijs, indexKaart, indexTekst } from '@/lib/indexatie'
 import opcentiemen from '@/lib/opcentiemen.json'
 import { resterend } from '@/lib/looptijd'
+import { VELD_LABELS } from '@/lib/contractVelden'
+
+// Velden waarmee de facturatie rekent; zolang die niet zijn opgeslagen, toont de facturatie nog de oude waarden
+const FACTUURVELDEN = ['btwCode', 'm2', 'pricePerM2', 'fixedPrice', 'contractValue', 'invoiceFrequency', 'startDate', 'endDate', 'invoiceStartDate', 'invoiceEndDate', 'indexatie', 'basePricePerM2', 'baseIndexYear', 'indexSeries', 'grootboekNieuw', 'invoiceRef', 'contractType', 'status', 'onHold', 'kadastraalInkomen', 'wozWaarde', 'ozbTarief']
+const gelijk = (a, b) => {
+  const x = String(a ?? '').trim()
+  const y = String(b ?? '').trim()
+  if (x === y) return true
+  return x !== '' && y !== '' && !isNaN(x) && !isNaN(y) && Number(x) === Number(y)
+}
 
 const inputClass = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 const labelClass = 'block text-xs font-medium text-gray-500 mb-1'
@@ -125,8 +135,15 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
   const basePrice = m2Val && ppmVal ? m2Val * ppmVal : null
   const indexedPrice = basePrice && idxVal ? basePrice * idxVal : null
 
-  const handleSubmit = async e => {
+  const nietOpgeslagen = FACTUURVELDEN.filter(f => !gelijk(form[f], contract[f])).map(f => VELD_LABELS[f] ?? f)
+
+  const handleSubmit = e => {
     e.preventDefault()
+    opslaan()
+  }
+
+  // blijven: na opslaan op deze pagina blijven (vanuit de facturatie), anders terug naar de lijst of kaart
+  const opslaan = async ({ blijven = false } = {}) => {
     if (form.onHold && !form.onHoldReason.trim()) return setError('Vul de reden in waarom de facturatie on hold staat')
     if (afwijkendeDatums && datumsGewijzigd && !form.invoiceDateReason.trim()) return setError('Vul de reden in voor de afwijkende factuurdatums')
     setSaving(true)
@@ -159,7 +176,8 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
         notes: form.notes || null,
         vervolgStatus: form.vervolgStatus || null,
         gereserveerdVoor: form.vervolgStatus === 'gereserveerd' ? form.gereserveerdVoor || null : null,
-        customerName: matchedCustomer?.name ?? form.debiteurnummer ?? contract.customerName,
+        // Zonder gekoppelde klant blijft de huidige naam staan (een leeg debiteurnummer wiste die eerder)
+        customerName: matchedCustomer?.name ?? (form.debiteurnummer || contract.customerName),
       }
       const res = await fetch(`/api/contracts/${contract.id}`, {
         method: 'PUT',
@@ -170,7 +188,12 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
         const d = await res.json()
         throw new Error(d.error || 'Fout bij opslaan')
       }
-      router.push(returnTo)
+      if (blijven) {
+        router.refresh()
+        setSaving(false)
+      } else {
+        router.push(returnTo)
+      }
     } catch (err) {
       setError(err.message)
       setSaving(false)
@@ -515,7 +538,7 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
 
       {demo && (
         <div className="mt-8">
-          <ContractBilling contract={contract} btwCodes={btwCodes} indexen={indexen} />
+          <ContractBilling contract={contract} btwCodes={btwCodes} indexen={indexen} nietOpgeslagen={nietOpgeslagen} onOpslaan={() => opslaan({ blijven: true })} opslaanBezig={saving} opslaanFout={error} />
         </div>
       )}
     </div>
