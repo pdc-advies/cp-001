@@ -27,6 +27,7 @@ export default function Nav({ demo = false }) {
       {demo && link('/facturatie', 'Facturatie')}
       {demo && link('/unit4', 'Unit4 (simulatie)')}
       {demo && link('/koppelingen', 'Koppelingen')}
+      {link('/requirements', 'Requirements')}
     </nav>
   )
 }
