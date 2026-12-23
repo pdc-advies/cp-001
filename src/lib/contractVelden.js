@@ -52,6 +52,7 @@ export const BRON_LABELS = {
   indexatie: 'Indexatie',
   verwijderd: 'Verwijderen',
   proces: 'Contractproces',
+  crm: 'Dynamics 365 (CRM)',
 }
 
 const STATUS = { draft: 'Concept', active: 'Actief', expired: 'Verlopen' }

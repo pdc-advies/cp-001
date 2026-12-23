@@ -30,6 +30,10 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
   const router = useRouter()
   const { aanvraag: a, gegevens: g } = proces
   const crm = a.bron === 'crm'
+  const dyn = Boolean(a.crmOpportunityId) // contractaanvraag vanuit Dynamics 365 (PROC-06)
+  const tv = proces.termijn
+  const da = g.debiteurAanvraag
+  const wachtOpUnit4 = da?.status === 'ontvangen'
   const stap = STAPPEN[proces.stap]
   const [bezig, setBezig] = useState(false)
   const [fout, setFout] = useState(null)
@@ -57,6 +61,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
   const codeVoorstel = a.land === 'BE' ? 'C' : String(g.debiteur?.naam ?? a.klant ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
   const suggesties = klanten.filter((k) => a.klant && k.name.toLowerCase().includes(a.klant.toLowerCase().split(' ')[0])).slice(0, 5)
   const crmLink = <Link href={a.bewerkHref} className="text-blue-700 underline">{a.bewerkLabel}</Link>
+  const crmVerversen = dyn && <button disabled={bezig} onClick={() => doe('crm_verversen')} className={secundair}>Gegevens opnieuw ophalen uit CRM</button>
 
   const taak = {
     aanvraag: (
@@ -68,7 +73,10 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
           ))}
         </dl>
         {mist.length > 0 && <p className="text-sm text-amber-800">Niet compleet: {mist.join(', ')} — {crmLink}.</p>}
-        <button disabled={bezig} onClick={() => doe('naar_legal')} className={primair}>Contractaanvraag naar Legal sturen</button>
+        <div className="flex flex-wrap gap-2">
+          <button disabled={bezig} onClick={() => doe('naar_legal')} className={primair}>Contractaanvraag naar Legal sturen</button>
+          {crmVerversen}
+        </div>
       </>
     ),
     juridisch: (
@@ -84,7 +92,10 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
         {laatsteVraag && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{laatsteVraag.tekst}</p>}
         <p className="text-sm text-gray-600">Vul de gegevens zo nodig aan ({crmLink}) en geef aan wat je hebt aangeleverd.</p>
         <Veld label="Wat heb je aangeleverd?"><textarea rows={2} value={v.toelichting ?? ''} onChange={zet('toelichting')} className={input} /></Veld>
-        <button disabled={bezig} onClick={() => doe('aangeleverd')} className={primair}>Aangeleverd, terug naar Legal</button>
+        <div className="flex flex-wrap gap-2">
+          <button disabled={bezig} onClick={() => doe('aangeleverd')} className={primair}>Aangeleverd, terug naar Legal</button>
+          {crmVerversen}
+        </div>
       </>
     ),
     basiscontract: (
@@ -124,10 +135,22 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
         <button disabled={bezig} onClick={() => doe('akte')} className={primair}>Akte vastleggen</button>
       </>
     ),
-    debiteur: (
+    debiteur: wachtOpUnit4 ? (
       <>
-        <p className="text-sm text-gray-600">Bestaat de klant al als debiteur in Unit4? Zo niet, vraag de debiteur aan. <span className="text-orange-700">Wie de debiteur aanmaakt en goedkeurt is nog in onderzoek.</span></p>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="flex items-start gap-2 rounded-lg bg-cyan-50 px-3 py-2 text-sm text-cyan-900">
+          <Clock className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>Aanvraag nieuwe debiteur <strong>{da.naam}</strong> staat bij Unit4 (aanvraag {da.id}). Het proces gaat verder zodra Unit4 het debiteurnummer terugmeldt.{demo && <> Afhandelen in de <Link href="/unit4#debiteuren" className="underline">Unit4-simulatie</Link>.</>}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-4 items-end">
+          <Veld label="Zonder koppeling: debiteurnummer dat Finance in Unit4 heeft aangemaakt"><input value={v.debiteurnummer ?? ''} onChange={zet('debiteurnummer')} className={input} /></Veld>
+          <div><button disabled={bezig} onClick={() => doe('ingevoerd')} className={secundair}>Debiteurnummer vastleggen</button></div>
+        </div>
+      </>
+    ) : (
+      <>
+        <p className="text-sm text-gray-600">Bestaat de klant al als debiteur in Unit4? Zo niet, vraag de debiteur aan; Unit4 meldt het nieuwe debiteurnummer terug. <span className="text-orange-700">Wie de debiteur in Unit4 aanmaakt en goedkeurt is nog in onderzoek.</span></p>
+        {da?.status === 'afgewezen' && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">Unit4 wees de aanvraag voor {da.naam} af: {da.reden}</p>}
+        <div className="grid grid-cols-2 gap-6">
           <div className="space-y-2">
             <Veld label="Bestaande debiteur (debiteurnummer)">
               <input list="debiteuren" value={v.debiteurnummer ?? a.debiteurnummer ?? ''} onChange={zet('debiteurnummer')} className={input} />
@@ -137,8 +160,14 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
             <button disabled={bezig} onClick={() => doe('bestaand', { debiteurnummer: v.debiteurnummer ?? a.debiteurnummer })} className={primair}>Debiteur bestaat</button>
           </div>
           <div className="space-y-2">
-            <Veld label="Nieuwe debiteur aanvragen (naam)"><input value={v.naam ?? a.klant ?? ''} onChange={zet('naam')} className={input} /></Veld>
-            <button disabled={bezig} onClick={() => doe('aanvragen', { naam: v.naam ?? a.klant })} className={secundair}>Aanvragen in Unit4</button>
+            <Veld label="Nieuwe debiteur: naam"><input value={v.naam ?? a.klant ?? ''} onChange={zet('naam')} className={input} /></Veld>
+            <div className="grid grid-cols-2 gap-2">
+              <Veld label="Adres"><input value={v.adres ?? ''} onChange={zet('adres')} className={input} /></Veld>
+              <Veld label="Plaats"><input value={v.plaats ?? ''} onChange={zet('plaats')} className={input} /></Veld>
+              <Veld label={a.land === 'BE' ? 'KBO-nummer' : 'KvK-nummer'}><input value={v.kvkKbo ?? ''} onChange={zet('kvkKbo')} className={input} /></Veld>
+              <Veld label="E-mail facturen"><input value={v.email ?? ''} onChange={zet('email')} className={input} /></Veld>
+            </div>
+            <button disabled={bezig} onClick={() => doe('aanvragen', { naam: v.naam ?? a.klant })} className={secundair}>Debiteur aanvragen in Unit4</button>
           </div>
         </div>
       </>
@@ -173,7 +202,7 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
         <p className="text-sm text-gray-600">Controleer en zet de factuurinformatie klaar. Het portaal zet het contract daarna automatisch op actief, kent het contractnummer toe en zet nummer en link terug in CRM.</p>
         {g.financieel && (
           <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-sm">
-            <div><dt className="text-xs text-gray-500">Debiteur</dt><dd>{g.debiteur?.debiteurnummer ?? 'nieuw (aangevraagd)'} {g.debiteur?.naam}</dd></div>
+            <div><dt className="text-xs text-gray-500">Debiteur</dt><dd>{g.debiteur?.debiteurnummer ?? 'nieuw (zonder nummer)'} {g.debiteur?.naam}</dd></div>
             <div><dt className="text-xs text-gray-500">Jaarwaarde</dt><dd>€ {g.financieel.contractWaarde}</dd></div>
             <div><dt className="text-xs text-gray-500">Factuur per</dt><dd>{g.financieel.factuurperiode}</dd></div>
             <div><dt className="text-xs text-gray-500">BTW</dt><dd>{g.financieel.btwCode}</dd></div>
@@ -192,14 +221,14 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
         <Link href="/proces" className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg" title="Terug naar het contractproces"><ArrowLeft className="w-5 h-5" /></Link>
         <div>
           <h1 className="text-xl font-semibold text-gray-900">{a.onderwerp ?? 'Contractaanvraag'}</h1>
-          <p className="text-sm text-gray-500">{crm ? `${a.nummer} (CRM-simulatie)` : a.contractNummer ? 'Contractaanvraag' : `Contractaanvraag ${a.nummer}`} · {a.klant ?? 'klant onbekend'}{a.contractNummer && <> · contract <Link href={`/contracts/${a.contractId}`} className="text-blue-700 hover:underline">{a.contractNummer}</Link></>}</p>
+          <p className="text-sm text-gray-500">{dyn && <span className="mr-2 rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-700">uit Dynamics 365</span>}{crm ? `${a.nummer} (CRM-simulatie)` : a.contractNummer ? 'Contractaanvraag' : `Contractaanvraag ${a.nummer}`} · {a.klant ?? 'klant onbekend'}{a.contractNummer && <> · contract <Link href={`/contracts/${a.contractId}`} className="text-blue-700 hover:underline">{a.contractNummer}</Link></>}</p>
         </div>
         {crm
           ? <Link href={`/crm?deal=${a.dealId}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">Deal in CRM <ExternalLink className="w-3.5 h-3.5" /></Link>
           : <Link href={`/contracts/${a.contractId}`} className="ml-auto inline-flex items-center gap-1 text-sm text-blue-700 hover:underline">{a.contractNummer ? 'Contract' : 'Conceptcontract'} openen <ExternalLink className="w-3.5 h-3.5" /></Link>}
       </div>
 
-      <ProcesDiagram huidig={proces.stap} bezocht={bezocht} handtekening={g.handtekening ?? null} zonderCrm={!crm} />
+      <ProcesDiagram huidig={proces.stap} bezocht={bezocht} handtekening={g.handtekening ?? null} zonderCrm={!crm && !dyn} />
 
       <div className="grid grid-cols-3 gap-5">
         <div className="col-span-2 rounded-xl border border-gray-200 bg-white p-5 space-y-4">
@@ -209,6 +238,12 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
               <div>
                 <h2 className="font-semibold text-gray-900">Contract actief</h2>
                 <p className="text-sm text-gray-600">Contract <Link href={`/contracts/${a.contractId}`} className="text-blue-700 underline">{a.contractNummer}</Link> staat actief in het portaal en de facturatie loopt per {g.financieel?.factuurperiode?.toLowerCase()}.{crm ? <> Nummer en link staan bij de deal in <Link href="/crm" className="text-blue-700 underline">CRM</Link>;</> : ''} Commercie en Finance hebben een melding gekregen.</p>
+                {dyn && (g.crmTerugmelding?.ok
+                  ? <p className="mt-2 text-sm text-emerald-700">Contractnummer en link teruggezet bij de opportunity in Dynamics 365.</p>
+                  : <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                      <span className="text-red-700">Terugmelden aan Dynamics 365 {g.crmTerugmelding ? `mislukt: ${g.crmTerugmelding.fout}` : 'nog niet gedaan'}</span>
+                      <button disabled={bezig} onClick={() => doe('crm_terugmelden')} className={secundair}>Opnieuw proberen</button>
+                    </div>)}
               </div>
             </div>
           ) : (
@@ -218,12 +253,12 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
                 <h2 className="font-semibold text-gray-900">{stap.label}</h2>
                 <span className="text-xs text-gray-500">[{stap.systeem}]</span>
               </div>
-              {stap.termijn && demo && (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-900">
+              {tv && (
+                <div className={`flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-xs ${tv.teLaat ? 'bg-red-50 text-red-900' : 'bg-gray-50 text-gray-700'}`}>
                   <Clock className="w-4 h-4" />
-                  <span>Termijn {stap.termijn}: {stap.dagen} werkdagen (aanname; nog vast te stellen). In deze stap sinds {tijd(proces.stapSinds)}.</span>
+                  <span>Termijn {tv.code}: {tv.werkdagen} werkdagen{tv.vastgesteld ? '' : ' (aanname)'}, uiterlijk {new Date(tv.deadline).toLocaleDateString('nl-NL')}. {tv.teLaat ? `${Math.abs(tv.rest)} werkdag(en) te laat.` : `Nog ${tv.rest} werkdag(en).`}</span>
                   {geescaleerd ? <span className="font-semibold text-red-700">Geëscaleerd</span> : herinnerd ? <span className="font-semibold text-amber-700">Herinnering verstuurd</span> : null}
-                  <button onClick={() => doe('termijn')} disabled={bezig} className="ml-auto rounded border border-orange-300 bg-white px-2 py-1 hover:bg-orange-100">Termijn laten verstrijken (simulatie)</button>
+                  {demo && <button onClick={() => doe('termijn')} disabled={bezig} className="ml-auto rounded border border-gray-300 bg-white px-2 py-1 hover:bg-gray-100">Termijn laten verstrijken (simulatie)</button>}
                 </div>
               )}
               {taak}
@@ -245,6 +280,8 @@ export default function ProcesDetail({ proces, klanten, btwCodes, demo = false }
                     <p className="text-gray-400">{tijd(e.at)}{e.door && e.door !== 'systeem' ? ` · ${e.door}` : e.door === 'systeem' ? ' · automatisch' : ''}</p>
                     {e.verzondenOp && <p className="text-emerald-700">E-mail verstuurd aan {e.aan}</p>}
                     {e.mailFout && <p className="text-red-600">Niet gemaild: {e.mailFout}</p>}
+                    {e.teamsOp && <p className="text-emerald-700">In Teams geplaatst</p>}
+                    {e.teamsFout && <p className="text-red-600">Niet in Teams: {e.teamsFout}</p>}
                   </div>
                 </li>
               )

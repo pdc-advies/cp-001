@@ -142,6 +142,7 @@ model Customer {
   debiteurnummer    String   @unique @map("debiteurnummer")
   debiteurnummerOud String?  @map("debiteurnummer_oud")
   name              String
+  kvkKbo            String?  @map("kvk_kbo")
   address        String?
   city           String?
   email          String?
@@ -257,6 +258,7 @@ model ContractProces {
   deal        CrmDeal?            @relation(fields: [dealId], references: [id], onDelete: Cascade)
   contractId  Int?                @unique @map("contract_id")
   contract    Contract?           @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  crmOpportunityId String?        @unique @map("crm_opportunity_id") // Dynamics 365 opportunity (GUID)
   stap        String
   stapSinds   DateTime            @default(now()) @map("stap_sinds")
   gegevens    Json                @default("{}")
@@ -281,6 +283,8 @@ model ProcesGebeurtenis {
   aan       String?        // e-mailadres van de melding
   verzondenOp DateTime?    @map("verzonden_op")
   mailFout  String?        @map("mail_fout")
+  teamsOp   DateTime?      @map("teams_op")
+  teamsFout String?        @map("teams_fout")
 
   @@index([procesId])
   @@map("proces_gebeurtenissen")
@@ -292,7 +296,34 @@ model Afdeling {
   naam             String
   email            String?
   emailLeidinggevende String? @map("email_leidinggevende")
+  teamsWebhook     String?  @map("teams_webhook")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("afdelingen")
+}
+
+// Termijn per processtap in werkdagen (T1–T7), en na hoeveel werkdagen na de herinnering geëscaleerd wordt
+model StapTermijn {
+  stap        String   @id
+  werkdagen   Int
+  escalatieNa Int      @default(2) @map("escalatie_na")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("stap_termijnen")
+}
+
+// Debiteuraanvraag vanuit het contractproces naar Unit4 (in de demo afgehandeld door de Unit4-simulatie)
+model Unit4DebiteurAanvraag {
+  id             Int       @id @default(autoincrement())
+  procesId       Int       @map("proces_id")
+  payload        Json
+  status         String    @default("ontvangen") // ontvangen | aangemaakt | afgewezen
+  debiteurnummer String?
+  reden          String?
+  behandeldDoor  String?   @map("behandeld_door")
+  behandeldOp    DateTime? @map("behandeld_op")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([procesId])
+  @@map("unit4_debiteur_aanvragen")
 }
