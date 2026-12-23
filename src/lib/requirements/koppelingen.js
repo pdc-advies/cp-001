@@ -23,6 +23,10 @@ export const SCHERMEN = {
   koppelingen: { label: 'Koppelingen', href: '/koppelingen' },
   historie: { label: 'Contract › Wijzigingshistorie', href: '/contracts/:contract' },
   wijzigingen: { label: 'Contracten › Wijzigingen', href: '/wijzigingen' },
+  crm: { label: 'CRM (simulatie)', href: '/crm' },
+  proces: { label: 'Contractproces › Werkvoorraad', href: '/proces' },
+  procesMeldingen: { label: 'Contractproces › Meldingen', href: '/proces?deel=meldingen' },
+  procesDekking: { label: 'Contractproces › Dekking requirements', href: '/proces?deel=dekking' },
 }
 
 export const KOPPELINGEN = {
@@ -122,9 +126,22 @@ export const KOPPELINGEN = {
     mist: 'Geen instelbare melding of e-mail vóór de einddatum.',
   },
   'CP-NEW-CLM-05': {
-    waar: ['notities'],
-    demo: 'Een notitie kan een actie zijn, toegewezen aan een team, en worden afgesloten.',
-    mist: 'Geen ingerichte workflows, termijnen of signalen.',
+    status: 'deels',
+    waar: ['proces', 'procesMeldingen', 'notities'],
+    demo: "Simulatie van het BPMN-contractproces: CRM › deal 'Gewonnen' start de aanvraag; elke afdeling ziet haar taken in de werkvoorraad en rondt ze af tot het contract actief is. Een notitie kan ook een actie voor een team zijn.",
+    mist: 'Simulatie: termijnen zijn aannames, meldingen worden niet echt via Teams of e-mail verstuurd.',
+  },
+  'CP-264': {
+    status: 'deels',
+    waar: ['crm', 'proces'],
+    demo: "CRM (simulatie): nieuwe deal › 'Voorbeeld invullen' › 'Gewonnen'. Aan het eind staan contractnummer en link naar het contract bij de deal.",
+    mist: 'Nog geen echte koppeling met Dynamics 365; het CRM-scherm is nagespeeld.',
+  },
+  'CP-NEW-CLM-07': {
+    status: 'deels',
+    waar: ['proces', 'procesMeldingen'],
+    demo: "Contractproces › een taak › 'Termijn laten verstrijken (simulatie)': eerst een herinnering aan de afdeling, daarna escalatie naar de leidinggevende.",
+    mist: 'Termijnen T1–T7 nog niet vastgesteld; geen echte klok of signalering op contractwijzigingen.',
   },
 
   // ---- Zoeken, rapportage & data

@@ -222,3 +222,59 @@ model ContractChange {
   @@index([changedAt])
   @@map("contract_changes")
 }
+
+// Simulatie van een deal in CRM (Dynamics 365 Sales); bron voor de contractaanvraag
+model CrmDeal {
+  id             Int       @id @default(autoincrement())
+  dealNummer     String    @unique @map("deal_nummer")
+  klantNaam      String?   @map("klant_naam")
+  debiteurnummer String?
+  onderwerp      String?
+  land           String?
+  kadastrale     String?
+  contractType   String?   @map("contract_type")
+  m2             Float?
+  prijsPerM2     Float?    @map("prijs_per_m2")
+  startDatum     DateTime? @db.Date @map("start_datum")
+  looptijdJaren  Int?      @map("looptijd_jaren")
+  fase           String    @default("onderhandeling") // onderhandeling | gewonnen | contract_actief | verloren
+  contractId     Int?      @map("contract_id")
+  contractNummer String?   @map("contract_nummer")
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  proces         ContractProces?
+
+  @@map("crm_deals")
+}
+
+// Contractproces (BPMN) voor één deal: huidige stap en de gegevens die onderweg zijn vastgelegd
+model ContractProces {
+  id          Int                 @id @default(autoincrement())
+  dealId      Int                 @unique @map("deal_id")
+  deal        CrmDeal             @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  stap        String
+  stapSinds   DateTime            @default(now()) @map("stap_sinds")
+  gegevens    Json                @default("{}")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  gebeurtenissen ProcesGebeurtenis[]
+
+  @@map("contract_processen")
+}
+
+// Logboek van het proces: stappen, beslissingen, meldingen (Teams + e-mail), herinneringen, escalaties
+model ProcesGebeurtenis {
+  id        Int            @id @default(autoincrement())
+  procesId  Int            @map("proces_id")
+  proces    ContractProces @relation(fields: [procesId], references: [id], onDelete: Cascade)
+  stap      String
+  soort     String         // stap | beslissing | melding | herinnering | escalatie | systeem | crm
+  rol       String?
+  tekst     String
+  door      String?
+  at        DateTime       @default(now())
+
+  @@index([procesId])
+  @@map("proces_gebeurtenissen")
+}
