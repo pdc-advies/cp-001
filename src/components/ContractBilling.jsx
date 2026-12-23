@@ -115,7 +115,7 @@ export default function ContractBilling({ contract, btwCodes, indexen = null, ni
           </span>
           {onOpslaan && (
             <button type="button" onClick={onOpslaan} disabled={opslaanBezig} className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">
-              {opslaanBezig ? 'Opslaan…' : 'Opslaan en hier blijven'}
+              {opslaanBezig ? 'Opslaan…' : 'Opslaan'}
             </button>
           )}
         </div>
