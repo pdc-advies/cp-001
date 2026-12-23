@@ -7,3 +7,7 @@ __pycache__/
 node_modules/
 .next/
 
+
+# Kopieën die iCloud of Finder maakt bij synchronisatieconflicten, bv. "page 2.jsx" of "index 3.js"
+* [2-9].*
+* [2-9]
