@@ -6,7 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { isDemo } from '@/lib/demo'
 import { AFZENDER, BELASTINGEN } from '@/lib/invoicing'
 import { fmtIndex } from '@/lib/indexatie'
-import { factuurNummer, factuurRelaties } from '@/lib/invoiceRelations'
+import { CREDIT_REDENEN, factuurNummer, factuurRelaties, nogTeCrediteren } from '@/lib/invoiceRelations'
+import CreditForm from '@/components/CreditForm'
 import { StatusBadge, eur, fmtDate, invoiceKind } from '@/components/InvoiceStatus'
 import MessageList from '@/components/MessageList'
 import PrintButton from '@/components/PrintButton'
@@ -35,6 +36,11 @@ export default async function InvoicePage({ params }) {
   const credit = Boolean(invoice.creditOfId) || (correctie && invoice.total < 0)
   const titel = correctie ? (credit ? 'Creditnota' : 'Factuur (nabetaling)') : credit ? 'Creditfactuur' : 'Factuur'
   const concept = invoice.status === 'aangemaakt' || invoice.status === 'verzonden'
+  // Handmatig crediteren kan op een contractfactuur die Unit4 geboekt heeft en nog niet helemaal gecrediteerd is
+  const contractFactuur = invoice.type === 'contract' && !invoice.creditOfId
+  const open = contractFactuur ? nogTeCrediteren(invoice, vanContract) : 0
+  const crediteerbaar = contractFactuur && ['geboekt', 'betaald'].includes(invoice.status) && !invoice.credited && open > 0
+  const handmatig = invoice.correctie?.handmatig ? invoice.correctie : null
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
@@ -72,6 +78,11 @@ export default async function InvoicePage({ params }) {
             </tbody>
           </table>
         </section>
+      )}
+
+      {crediteerbaar && <CreditForm invoiceId={invoice.id} subtotal={invoice.subtotal} open={open} btwPct={invoice.lines[0]?.btwPct ?? 0} />}
+      {contractFactuur && invoice.status === 'verzonden' && (
+        <p className="text-xs text-gray-500 print:hidden">Crediteren kan zodra Unit4 deze factuur geboekt heeft.</p>
       )}
 
       <article className="relative bg-white rounded-xl border border-gray-200 p-10 text-sm text-gray-800 print:border-0 print:p-0">
@@ -118,6 +129,9 @@ export default async function InvoicePage({ params }) {
                 {corrigeert.map(({ invoice: g }, n) => (
                   <span key={g.id}>{n > 0 && ', '}<Link href={`/facturen/${g.id}`} className="text-blue-700 hover:underline print:text-inherit">{factuurNummer(g)}</Link> ({g.periodLabel})</span>
                 ))}
+                {handmatig && (
+                  <span className="block text-gray-500">Reden: {CREDIT_REDENEN[handmatig.categorie] ?? handmatig.categorie}. {handmatig.toelichting}</span>
+                )}
                 {invoice.correctie.index && (
                   <span className="block text-gray-500">
                     Reden: {invoice.correctie.index.reeks} {invoice.correctie.index.peiljaar} is vastgesteld op {fmtIndex(invoice.correctie.index.nieuw)}

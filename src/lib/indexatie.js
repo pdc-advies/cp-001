@@ -23,6 +23,7 @@ export const CORRECTIE_REDENEN = {
   oppervlaktecorrectie: 'Oppervlaktecorrectie',
   prijscorrectie: 'Prijscorrectie',
   herberekening: 'Herberekening',
+  handmatig: 'Handmatige creditnota',
 }
 
 // Facturen die al naar Unit4 zijn gegaan: daarop volgt een correctiefactuur, een concept wordt gewoon bijgewerkt
@@ -111,7 +112,8 @@ const grondslagVan = (invoice) => invoice.lines?.find((l) => l.grondslag)?.grond
 export function herberekening(invoices, herbereken) {
   const correcties = {}
   const laatsteGrondslag = {}
-  for (const inv of [...invoices.filter((i) => i.type === 'correctie')].sort((a, b) => a.id - b.id)) {
+  // Een handmatige creditnota is een bewuste keuze (korting, fout, beëindiging): de herberekening draait die niet terug
+  for (const inv of [...invoices.filter((i) => i.type === 'correctie' && !i.correctie?.handmatig)].sort((a, b) => a.id - b.id)) {
     for (const l of inv.lines) {
       if (!l.factuurId) continue
       correcties[l.factuurId] = round2((correcties[l.factuurId] ?? 0) + l.bedrag)

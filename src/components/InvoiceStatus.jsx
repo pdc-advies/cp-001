@@ -22,7 +22,7 @@ export function StatusBadge({ status }) {
 export const invoiceKind = (i) =>
   i.creditOfId ? 'Creditfactuur'
     : i.type === 'belasting' ? 'Grondgebonden heffing'
-      : i.type === 'correctie' ? (i.total < 0 ? 'Creditnota (correctie)' : 'Nabetaling (correctie)')
+      : i.type === 'correctie' ? (i.correctie?.handmatig ? 'Creditnota (handmatig)' : i.total < 0 ? 'Creditnota (correctie)' : 'Nabetaling (correctie)')
         : 'Contract'
 
 // Het factuurnummer uit Unit4, met onze eigen referentie eronder. Unit4 kent het nummer toe bij het boeken.

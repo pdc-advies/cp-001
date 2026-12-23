@@ -5,6 +5,17 @@ const round2 = (v) => Math.round(v * 100) / 100
 // Het nummer uit Unit4, of onze eigen referentie zolang de factuur daar nog niet geboekt is
 export const factuurNummer = (i) => i.unit4Number ?? `CP001-${i.id}`
 
+// Redenen voor een handmatige creditnota op een contractfactuur
+export const CREDIT_REDENEN = {
+  onjuist: 'Onjuist gefactureerd',
+  dubbel: 'Dubbel gefactureerd',
+  beeindigd: 'Contract beëindigd of gewijzigd',
+  coulance: 'Korting of coulance',
+  anders: 'Anders',
+}
+
+export const isHandmatig = (i) => i.type === 'correctie' && Boolean(i.correctie?.handmatig)
+
 // Een creditfactuur (aanslag) of een correctiefactuur (herberekening: nabetaling of creditnota)
 export const isCorrectie = (i) => Boolean(i.creditOfId) || i.type === 'correctie'
 
@@ -17,6 +28,16 @@ export function correctieBedragen(i) {
     if (l.factuurId) bedragen[l.factuurId] = round2((bedragen[l.factuurId] ?? 0) + l.bedrag + (l.btw ?? 0))
   }
   return bedragen
+}
+
+// Wat van een factuur nog gecrediteerd kan worden, excl. BTW: het bedrag min alle correcties erop (concepten ook)
+export function nogTeCrediteren(origineel, invoices) {
+  let open = origineel.subtotal
+  for (const c of invoices) {
+    if (c.type !== 'correctie') continue
+    for (const l of c.lines ?? []) if (l.factuurId === origineel.id) open += l.bedrag
+  }
+  return Math.max(0, round2(open))
 }
 
 /**
