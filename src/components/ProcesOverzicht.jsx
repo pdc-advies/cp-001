@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Info, Mail, Bell, AlertTriangle, CircleAlert, Building2, Plus, Settings } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Info, Mail, Bell, AlertTriangle, CircleAlert, Building2, Plus, Settings, Clock } from 'lucide-react'
 import ProcesDiagram from './ProcesDiagram'
 import { STATUS_LABELS } from '@/lib/requirements'
 import { BACKLOG, NOG_TE_BESPREKEN, PROCESEISEN, ROLLEN, STAPPEN, isTaak } from '@/lib/proces/definitie'
@@ -27,6 +28,14 @@ function Badge({ status }) {
 export default function ProcesOverzicht({ processen, meldingen, requirements, demo = false }) {
   const [deel, setDeel] = useState('werk')
   const [rol, setRol] = useState('all')
+  const router = useRouter()
+  const [controle, setControle] = useState(null)
+  const controleer = async () => {
+    setControle('bezig')
+    const r = await fetch('/api/proces/termijnen', { method: 'POST' }).then((x) => x.json()).catch(() => null)
+    setControle(r ? `${r.gecontroleerd} open taken gecontroleerd: ${r.herinneringen} herinnering(en), ${r.escalaties} escalatie(s)` : 'Controle mislukt')
+    router.refresh()
+  }
   useEffect(() => {
     const d = new URLSearchParams(window.location.search).get('deel')
     if (DELEN.some(([k]) => k === d)) setDeel(d)
@@ -63,7 +72,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
           <p className="text-sm text-gray-500">Van onderhandeling tot facturatie, volgens het BPMN-schema. Taken staan op naam van een afdeling of rol, nooit van een persoon.</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <Link href="/afdelingen" className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Settings className="w-4 h-4" /> Afdelingen en e-mail</Link>
+          <Link href="/afdelingen" className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Settings className="w-4 h-4" /> Afdelingen en meldingen</Link>
           {demo && <Link href="/crm" className="inline-flex items-center gap-2 rounded-lg bg-[#1f2b4d] px-3 py-2 text-sm text-white hover:opacity-90"><Building2 className="w-4 h-4" /> Start in CRM (simulatie)</Link>}
           <Link href="/proces/nieuw" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"><Plus className="w-4 h-4" /> Nieuwe contractaanvraag</Link>
         </div>
@@ -81,21 +90,27 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
       </div>
 
       {deel === 'werk' && (
+        <>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <button onClick={controleer} disabled={controle === 'bezig'} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-gray-700 hover:bg-gray-50 disabled:opacity-60"><Clock className="w-4 h-4" /> Termijnen nu controleren</button>
+          <span className="text-xs text-gray-500">{controle && controle !== 'bezig' ? controle : 'Bij een verlopen termijn gaat een herinnering naar de afdeling en daarna een escalatie naar de leidinggevende.'}</span>
+        </div>
         <div className="grid grid-cols-4 gap-4">
           {['commercie', 'legal', 'notaris', 'finance'].map((r) => {
-            const taken = processen.filter((p) => isTaak(p.stap) && STAPPEN[p.stap].rol === r)
+            const taken = processen.filter((p) => isTaak(p.stap) && STAPPEN[p.stap].rol === r).sort((x, y) => (x.termijn?.deadline ?? '9').localeCompare(y.termijn?.deadline ?? '9'))
             return (
               <div key={r} className={`rounded-xl border ${ROLLEN[r].kleur}`}>
                 <div className={`rounded-t-xl px-4 py-2 text-sm font-semibold ${ROLLEN[r].kop}`}>{ROLLEN[r].label} <span className="font-normal">· {taken.length}</span></div>
                 <div className="space-y-2 p-3">
                   {taken.length === 0 && <p className="text-xs text-gray-400">Geen openstaande taken</p>}
                   {taken.map((p) => (
-                    <Link key={p.id} href={`/proces/${p.id}`} className="block rounded-lg border border-gray-200 bg-white p-3 hover:border-blue-300">
-                      <p className="text-xs text-gray-500">{p.kop.nummer} · {p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}</p>
+                    <Link key={p.id} href={`/proces/${p.id}`} className={`block rounded-lg border bg-white p-3 hover:border-blue-300 ${p.termijn?.teLaat ? 'border-red-300' : 'border-gray-200'}`}>
+                      <p className="text-xs text-gray-500">{p.kop.nummer} · {p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}{p.kop.dyn && ' · Dynamics 365'}</p>
                       <p className="text-sm font-medium text-gray-800">{STAPPEN[p.stap].label}</p>
                       <p className="mt-1 flex items-center gap-2 text-[11px] text-gray-500">
-                        {STAPPEN[p.stap].termijn && <span>{STAPPEN[p.stap].termijn} · {STAPPEN[p.stap].dagen} wd</span>}
+                        {p.termijn && <span className={p.termijn.teLaat ? 'font-semibold text-red-700' : ''}>{p.termijn.code} · {p.termijn.teLaat ? `${Math.abs(p.termijn.rest)} wd te laat` : `uiterlijk ${new Date(p.termijn.deadline).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit' })}`}</span>}
                         <span>sinds {tijd(p.stapSinds)}</span>
+                        {p.wachtOpUnit4 && <span className="font-semibold text-cyan-700">Wacht op Unit4</span>}
                         {p.signalen.includes('escalatie') ? <span className="font-semibold text-red-700">Geëscaleerd</span> : p.signalen.includes('herinnering') ? <span className="font-semibold text-amber-700">Herinnerd</span> : null}
                       </p>
                     </Link>
@@ -105,6 +120,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
             )
           })}
         </div>
+        </>
       )}
 
       {deel === 'meldingen' && (
@@ -127,6 +143,8 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
                     <p className="text-xs text-gray-400">{tijd(m.at)} · <Link href={`/proces/${m.procesId}`} className="text-blue-700 hover:underline">{m.nummer}</Link>
                       {m.verzondenOp && <span className="text-emerald-700"> · e-mail verstuurd aan {m.aan}</span>}
                       {m.mailFout && <span className="text-red-600"> · niet gemaild: {m.mailFout}</span>}
+                      {m.teamsOp && <span className="text-emerald-700"> · in Teams geplaatst</span>}
+                      {m.teamsFout && <span className="text-red-600"> · niet in Teams: {m.teamsFout}</span>}
                     </p>
                   </div>
                 </li>
@@ -212,7 +230,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
                     <tr key={b.id} className="align-top">
                       <td className="px-4 py-2 font-mono text-xs text-gray-500 w-24">{b.id}</td>
                       <td className="px-4 py-2 font-medium text-gray-800 w-[40%]">{b.titel}</td>
-                      <td className="px-4 py-2 w-20"><span className={`rounded px-1.5 py-0.5 text-xs ${b.moscow === 'Must' ? 'bg-red-50 text-red-700' : b.moscow === 'Should' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{b.moscow}</span>{b.status === 'gebouwd' && <span className="mt-1 block text-[11px] font-medium text-emerald-700">Gebouwd</span>}</td>
+                      <td className="px-4 py-2 w-20"><span className={`rounded px-1.5 py-0.5 text-xs ${b.moscow === 'Must' ? 'bg-red-50 text-red-700' : b.moscow === 'Should' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{b.moscow}</span>{b.status === 'gebouwd' && <span className="mt-1 block text-[11px] font-medium text-emerald-700" title={b.noot ?? ''}>Gebouwd{b.noot ? ' *' : ''}</span>}</td>
                       <td className="px-4 py-2 text-xs text-gray-600">{b.waarom}</td>
                     </tr>
                   ))}

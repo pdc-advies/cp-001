@@ -24,6 +24,7 @@ export function samenvatting(p) {
     debiteurnummer: c.debiteurnummer, jaarwaarde: jaarwaardeContract(c) || null,
     contractId: c.id, contractNummer: c.status === 'active' ? c.contractNumber : null,
     velden: Object.entries(CONTRACT_AANVRAAG_VELDEN).map(([k, l]) => [l, leeg(waarden[k]) ? null : waarden[k]]),
-    mist: ontbrekendeContractVelden(c), bewerkHref: `/contracts/${c.id}`, bewerkLabel: 'aanvullen in het contract', dealId: null,
+    mist: ontbrekendeContractVelden(c), bewerkHref: `/contracts/${c.id}`, bewerkLabel: p.crmOpportunityId ? 'aanvullen in CRM en opnieuw ophalen, of in het contract' : 'aanvullen in het contract', dealId: null,
+    crmOpportunityId: p.crmOpportunityId ?? null,
   }
 }

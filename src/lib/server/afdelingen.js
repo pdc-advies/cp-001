@@ -7,7 +7,7 @@ export const AFDELING_CODES = ['commercie', 'legal', 'finance', 'notaris']
 export async function afdelingen(tx = prisma) {
   const rijen = await tx.afdeling.findMany()
   const per = Object.fromEntries(rijen.map((r) => [r.code, r]))
-  return AFDELING_CODES.map((code) => per[code] ?? { code, naam: ROLLEN[code].label, email: null, emailLeidinggevende: null })
+  return AFDELING_CODES.map((code) => per[code] ?? { code, naam: ROLLEN[code].label, email: null, emailLeidinggevende: null, teamsWebhook: null })
 }
 
 export const geldigEmail = (v) => !v || /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)

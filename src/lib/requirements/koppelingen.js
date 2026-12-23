@@ -28,7 +28,7 @@ export const SCHERMEN = {
   procesMeldingen: { label: 'Contractproces › Meldingen', href: '/proces?deel=meldingen' },
   procesDekking: { label: 'Contractproces › Dekking requirements', href: '/proces?deel=dekking' },
   procesNieuw: { label: 'Contractproces › Nieuwe contractaanvraag', href: '/proces/nieuw' },
-  afdelingen: { label: 'Contractproces › Afdelingen en e-mail', href: '/afdelingen' },
+  afdelingen: { label: 'Contractproces › Afdelingen, meldingen en termijnen', href: '/afdelingen' },
 }
 
 export const KOPPELINGEN = {
@@ -131,19 +131,19 @@ export const KOPPELINGEN = {
     status: 'deels',
     waar: ['procesNieuw', 'proces', 'procesMeldingen', 'afdelingen', 'notities'],
     demo: "Contractproces › Nieuwe contractaanvraag: een conceptcontract met tijdelijk nummer (CA-…). Elke afdeling ziet haar taken in de werkvoorraad; verplichte gegevens worden gecontroleerd voor Legal; bij elke overdracht gaat een e-mail naar de mailbox van de afdeling; na Finance wordt het contract actief met een definitief nummer. Het contract en de contractenlijst tonen de stap en wie aan zet is.",
-    mist: 'Geen termijnen en escalatie (iteratie 2), geen Teams, geen DocuSign- of notariskoppeling, geen rechten per afdeling. E-mail werkt pas als er een mailserver is ingesteld.',
+    mist: 'Geen DocuSign- of notariskoppeling, geen rechten per afdeling. E-mail werkt pas als er een mailserver is ingesteld; Teams pas met een webhook per afdeling.',
   },
   'CP-264': {
     status: 'deels',
-    waar: ['crm', 'proces'],
-    demo: "CRM (simulatie): nieuwe deal › 'Voorbeeld invullen' › 'Gewonnen'. Aan het eind staan contractnummer en link naar het contract bij de deal.",
-    mist: 'Nog geen echte koppeling met Dynamics 365; het CRM-scherm is nagespeeld.',
+    waar: ['crm', 'proces', 'afdelingen', 'koppelingen'],
+    demo: "CRM (simulatie): nieuwe deal › 'Voorbeeld invullen' › 'Gewonnen'. Aan het eind staan contractnummer en link naar het contract bij de deal. De echte koppeling (webhook vanuit Dynamics 365, gegevens opnieuw ophalen, nummer en link terugzetten) is gebouwd; de status staat onder Afdelingen, meldingen en termijnen.",
+    mist: 'De koppeling met Dynamics 365 is nog niet aangesloten: er is een app-registratie en een veldkoppeling nodig.',
   },
   'CP-NEW-CLM-07': {
     status: 'deels',
-    waar: ['proces', 'procesMeldingen'],
-    demo: "Contractproces › een taak › 'Termijn laten verstrijken (simulatie)': eerst een herinnering aan de afdeling, daarna escalatie naar de leidinggevende.",
-    mist: 'Termijnen T1–T7 nog niet vastgesteld; geen echte klok of signalering op contractwijzigingen.',
+    waar: ['proces', 'procesMeldingen', 'afdelingen'],
+    demo: "Werkvoorraad: elke taak toont de uiterste datum in werkdagen en staat rood als hij te laat is. 'Termijnen nu controleren' stuurt een herinnering aan de afdeling en later een escalatie aan de leidinggevende. Termijnen T1–T7 zijn in te stellen onder Afdelingen, meldingen en termijnen.",
+    mist: 'De termijnen zelf zijn nog aannames tot ze zijn vastgesteld; geen signalering op contractwijzigingen.',
   },
 
   // ---- Zoeken, rapportage & data

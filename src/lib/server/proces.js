@@ -5,6 +5,8 @@ import { aangemaakt, verwijderd, verschillen } from '@/lib/server/contractHistor
 import { isDemo } from '@/lib/demo'
 import { afdelingen } from '@/lib/server/afdelingen'
 import { stuurMail } from '@/lib/server/mail'
+import { stuurTeams } from '@/lib/server/teams'
+import { ENDPOINTS, RICHTING } from '@/lib/server/messages'
 
 // Fout die als 400 met uitleg naar de gebruiker gaat
 export class ProcesFout extends Error {}
@@ -14,11 +16,11 @@ const fout = (m) => { throw new ProcesFout(m) }
 const MELDING_BIJ_START = { juridisch: ['legal'], ontbrekend: ['commercie'], beoordelen: ['commercie'], notaris: ['notaris'], debiteur: ['finance'] }
 
 const rolLabel = (r) => ROLLEN[r]?.label ?? r
-// CRM-simulatie: Teams + e-mail zoals in het schema; contractaanvraag in het portaal (MVP): alleen e-mail
-const melding = (p, stap, rol, tekst, door) => ({ stap, soort: 'melding', rol, tekst: `${p.dealId ? 'Teams + e-mail' : 'E-mail'} aan ${rolLabel(rol)}: ${tekst}`, door })
+// Melding aan een afdeling: e-mail naar de mailbox en, als ingesteld, een bericht in het Teams-kanaal
+const melding = (p, stap, rol, tekst, door) => ({ stap, soort: 'melding', rol, tekst: `Melding aan ${rolLabel(rol)}: ${tekst}`, door })
 
 // Bron van het proces: een CRM-deal (simulatie) of een conceptcontract (contractaanvraag in het portaal)
-const kop = (p) => (p.deal ? `${p.deal.dealNummer} (${p.deal.klantNaam ?? 'klant'})` : `${p.contract.contractNumber} (${p.contract.customerName})`)
+export const kop = (p) => (p.deal ? `${p.deal.dealNummer} (${p.deal.klantNaam ?? 'klant'})` : `${p.contract.contractNumber} (${p.contract.customerName})`)
 const ontbreekt = (p) => (p.deal ? ontbrekendeAanvraagVelden(p.deal) : ontbrekendeContractVelden(p.contract))
 const waar = (p) => (p.deal ? 'in CRM' : 'in het contract')
 export const jaarwaardeContract = (c) => (c.fixedPrice ? c.contractValue : c.m2 != null && c.pricePerM2 != null ? Math.round(c.m2 * c.pricePerM2 * 100) / 100 : c.contractValue) ?? 0
@@ -53,6 +55,54 @@ export async function startProces(dealId, door) {
     await tx.procesGebeurtenis.create({ data: { procesId: proces.id, stap: 'onderhandelen', soort: 'crm', rol: 'commercie', tekst: `Deal ${deal.dealNummer} gewonnen in CRM; afspraken vastgelegd`, door } })
     return naarStap(tx, proces, 'aanvraag', door)
   })
+}
+
+const openAanvraag = (p) => (p.gegevens?.debiteurAanvraag?.status === 'ontvangen' ? p.gegevens.debiteurAanvraag : null)
+
+// Debiteur bestaat in Unit4: klant in de klantenlijst, aanvraag afgehandeld, proces naar de financiële gegevens
+async function debiteurAangemaakt(tx, p, aanvraagId, debiteurnummer, door, viaUnit4) {
+  const a = await tx.unit4DebiteurAanvraag.findUnique({ where: { id: aanvraagId } })
+  if (!a || a.status !== 'ontvangen') fout('Deze debiteuraanvraag is al afgehandeld')
+  const d = a.payload
+  const bestaand = await tx.customer.findUnique({ where: { debiteurnummer } })
+  if (bestaand && bestaand.name.trim().toLowerCase() !== d.naam.trim().toLowerCase()) fout(`Debiteurnummer ${debiteurnummer} is al in gebruik voor ${bestaand.name}`)
+  const klant = bestaand ?? await tx.customer.create({ data: { debiteurnummer, name: d.naam, address: d.adres, city: d.plaats, kvkKbo: d.kvkKbo, email: d.email, notes: `Aangemaakt via debiteuraanvraag ${a.id} (${d.referentie})` } })
+  await tx.unit4DebiteurAanvraag.update({ where: { id: a.id }, data: { status: 'aangemaakt', debiteurnummer, behandeldDoor: door, behandeldOp: new Date() } })
+  await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteurAanvraag: { ...p.gegevens.debiteurAanvraag, status: 'aangemaakt', debiteurnummer }, debiteur: { soort: 'nieuw', debiteurnummer, naam: klant.name } } } })
+  return naarStap(tx, p, 'financieel', door, [{ stap: 'debiteur', soort: viaUnit4 ? 'systeem' : 'stap', rol: 'finance', tekst: viaUnit4 ? `Unit4 meldt: debiteur ${debiteurnummer} ${klant.name} aangemaakt` : `Debiteur ${debiteurnummer} ${klant.name} in Unit4 aangemaakt en vastgelegd`, door }])
+}
+
+// Unit4 (simulatie) handelt een debiteuraanvraag af en meldt de uitkomst terug aan het portaal
+export async function unit4DebiteurBehandelen(aanvraagId, { actie, debiteurnummer, reden }, door) {
+  return prisma.$transaction(async (tx) => {
+    const a = await tx.unit4DebiteurAanvraag.findUnique({ where: { id: aanvraagId } })
+    if (!a) fout('Aanvraag niet gevonden')
+    if (a.status !== 'ontvangen') fout('Deze aanvraag is al afgehandeld')
+    const p = await tx.contractProces.findUnique({ where: { id: a.procesId }, include: { deal: true, contract: true } })
+    if (!p || p.stap !== 'debiteur' || p.gegevens?.debiteurAanvraag?.id !== a.id) fout('Het contractproces wacht niet (meer) op deze aanvraag')
+    if (actie === 'aanmaken') {
+      const nummer = String(debiteurnummer ?? '').trim() || await volgendDebiteurnummer(tx)
+      await tx.interfaceMessage.create({ data: { direction: RICHTING.naarCp001, operation: 'debiteur-status', method: 'POST', endpoint: ENDPOINTS.debiteurStatus, payload: { aanvraagId: a.id, status: 'aangemaakt', debiteurnummer: nummer }, response: { ok: true }, httpStatus: 200 } })
+      return debiteurAangemaakt(tx, p, a.id, nummer, door, true)
+    }
+    if (actie !== 'afwijzen') fout('Onbekende actie')
+    const r = tekst(reden, 'de reden van afwijzing')
+    await tx.unit4DebiteurAanvraag.update({ where: { id: a.id }, data: { status: 'afgewezen', reden: r, behandeldDoor: door, behandeldOp: new Date() } })
+    await tx.interfaceMessage.create({ data: { direction: RICHTING.naarCp001, operation: 'debiteur-status', method: 'POST', endpoint: ENDPOINTS.debiteurStatus, payload: { aanvraagId: a.id, status: 'afgewezen', reden: r }, response: { ok: true }, httpStatus: 200 } })
+    await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteurAanvraag: { ...p.gegevens.debiteurAanvraag, status: 'afgewezen', reden: r } } } })
+    await tx.procesGebeurtenis.createMany({ data: [
+      { procesId: p.id, stap: 'debiteur', soort: 'systeem', rol: 'finance', tekst: `Unit4 wees de debiteuraanvraag af: ${r}`, door },
+      { procesId: p.id, ...melding(p, 'debiteur', 'finance', `debiteuraanvraag voor ${kop(p)} afgewezen door Unit4 (${r}); kies een bestaande debiteur of vraag opnieuw aan`, 'systeem') },
+    ] })
+    return p
+  })
+}
+
+// Volgend vrij numeriek debiteurnummer (simulatie van de nummering in Unit4)
+async function volgendDebiteurnummer(tx) {
+  const nummers = (await tx.customer.findMany({ select: { debiteurnummer: true } })).map((k) => k.debiteurnummer).filter((n) => /^\d+$/.test(n))
+  const max = nummers.reduce((m, n) => Math.max(m, Number(n)), 0)
+  return String(max + 1).padStart(Math.max(5, ...nummers.map((n) => n.length)), '0')
 }
 
 const tekst = (v, wat) => (String(v ?? '').trim() || fout(`Vul ${wat} in`))
@@ -107,13 +157,31 @@ const ACTIES = {
     bestaand: async (tx, p, i, door) => {
       const klant = await tx.customer.findUnique({ where: { debiteurnummer: tekst(i.debiteurnummer, 'het debiteurnummer') } })
       if (!klant) fout(`Debiteur ${i.debiteurnummer} bestaat niet in Unit4 (klantenlijst)`)
-      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteur: { soort: 'bestaand', debiteurnummer: klant.debiteurnummer, naam: klant.name } } } })
+      const open = openAanvraag(p)
+      if (open) await tx.unit4DebiteurAanvraag.update({ where: { id: open.id }, data: { status: 'afgewezen', reden: 'Ingetrokken: bestaande debiteur gekozen', behandeldDoor: door, behandeldOp: new Date() } })
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteurAanvraag: open ? { ...open, status: 'ingetrokken' } : p.gegevens.debiteurAanvraag, debiteur: { soort: 'bestaand', debiteurnummer: klant.debiteurnummer, naam: klant.name } } } })
       return naarStap(tx, p, 'financieel', door, [{ stap: 'debiteur', soort: 'stap', rol: 'finance', tekst: `Debiteur gecontroleerd: ${klant.debiteurnummer} ${klant.name}`, door }])
     },
+    // PROC-09: aanvraag nieuwe debiteur naar Unit4; het proces wacht tot Unit4 de debiteur aanmaakt of afwijst
     aanvragen: async (tx, p, i, door) => {
-      const naam = tekst(i.naam, 'de naam van de nieuwe debiteur')
-      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteur: { soort: 'nieuw', naam } } } })
-      return naarStap(tx, p, 'financieel', door, [{ stap: 'debiteur', soort: 'systeem', rol: 'finance', tekst: p.dealId ? `Nieuwe debiteur "${naam}" aangevraagd vanuit CRM in Unit4 (simulatie; nog geen debiteurnummer)` : `Nieuwe debiteur "${naam}" aangevraagd in Unit4 (nog geen debiteurnummer)`, door }])
+      if (openAanvraag(p)) fout('Er loopt al een debiteuraanvraag bij Unit4')
+      const payload = {
+        naam: tekst(i.naam, 'de naam van de nieuwe debiteur'),
+        adres: String(i.adres ?? '').trim() || null, plaats: String(i.plaats ?? '').trim() || null,
+        kvkKbo: String(i.kvkKbo ?? '').trim() || null, email: String(i.email ?? '').trim() || null,
+        land: basis(p).land ?? null, bron: p.dealId ? 'CRM' : 'Contractenportaal', referentie: kop(p),
+      }
+      if (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) fout('Het e-mailadres van de debiteur is ongeldig')
+      const a = await tx.unit4DebiteurAanvraag.create({ data: { procesId: p.id, payload } })
+      await tx.interfaceMessage.create({ data: { direction: RICHTING.naarUnit4, operation: 'debiteur-aanvraag', method: 'POST', endpoint: ENDPOINTS.debiteurAanvraag, payload, response: { aanvraagId: a.id, status: 'ontvangen' }, httpStatus: 202 } })
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, debiteurAanvraag: { id: a.id, naam: payload.naam, status: 'ontvangen', op: a.createdAt } } } })
+      await tx.procesGebeurtenis.create({ data: { procesId: p.id, stap: 'debiteur', soort: 'systeem', rol: 'finance', tekst: `Aanvraag nieuwe debiteur "${payload.naam}" naar Unit4 gestuurd (aanvraag ${a.id}); wacht op het debiteurnummer`, door } })
+      return p
+    },
+    // Zonder Unit4-koppeling: Finance maakt de debiteur in Unit4 aan en legt het nummer hier vast
+    ingevoerd: async (tx, p, i, door) => {
+      const open = openAanvraag(p) ?? fout('Er is geen openstaande debiteuraanvraag')
+      return debiteurAangemaakt(tx, p, open.id, tekst(i.debiteurnummer, 'het debiteurnummer'), door, false)
     },
   },
   financieel: {
@@ -238,8 +306,8 @@ export async function voerUit(procesId, actie, input, door) {
   return prisma.$transaction(async (tx) => {
     const p = await tx.contractProces.findUnique({ where: { id: procesId }, include: { deal: true, contract: true } })
     if (!p) fout('Proces niet gevonden')
-    // Termijnen met herinnering en escalatie horen bij iteratie 2 (PROC-07); tot dan alleen in de simulatie
-    if (actie === 'termijn') return isDemo() ? termijn(tx, p, door) : fout('Termijnen zijn nog niet ingericht')
+    // Termijn direct laten verstrijken kan alleen in de demo; echt verlopen termijnen gaan via controleerTermijnen
+    if (actie === 'termijn') return isDemo() ? termijn(tx, p, door) : fout('Gebruik "Termijnen nu controleren" in de werkvoorraad')
     const doe = ACTIES[p.stap]?.[actie]
     if (!doe) fout(`Actie "${actie}" kan niet in de stap "${STAPPEN[p.stap]?.label ?? p.stap}"`)
     return doe(tx, p, input ?? {}, door)
@@ -264,7 +332,7 @@ export async function verwijderSimulatie(dealId, door) {
 }
 
 // Contractaanvraag in het portaal (MVP, zonder CRM): conceptcontract met een tijdelijk nummer, proces bij Commercie
-export async function startAanvraag(velden, land, door) {
+export async function startAanvraag(velden, land, door, { crmOpportunityId = null } = {}) {
   if (!['NL', 'BE'].includes(land)) fout('Kies Nederland of België (bepaalt het contractnummer)')
   if (!String(velden.customerName ?? '').trim()) fout('Vul de klant in')
   return prisma.$transaction(async (tx) => {
@@ -272,9 +340,9 @@ export async function startAanvraag(velden, land, door) {
     const vorige = await tx.contract.findMany({ where: { contractNumber: { startsWith: `CA-${jaar}-` } }, select: { contractNumber: true } })
     const tijdelijk = volgendNummer(`CA-${jaar}-`, 4, vorige.map((c) => c.contractNumber)).voorstel
     const contract = await tx.contract.create({ data: { ...velden, contractNumber: tijdelijk, status: 'draft' } })
-    await tx.contractChange.create({ data: aangemaakt(contract, 'proces', door) })
-    const proces = await tx.contractProces.create({ data: { contractId: contract.id, stap: 'aanvraag', gegevens: { land } }, include: { deal: true, contract: true } })
-    await tx.procesGebeurtenis.create({ data: { procesId: proces.id, stap: 'aanvraag', soort: 'stap', rol: 'commercie', tekst: `Contractaanvraag ${tijdelijk} aangemaakt in het portaal`, door } })
+    await tx.contractChange.create({ data: aangemaakt(contract, crmOpportunityId ? 'crm' : 'proces', door) })
+    const proces = await tx.contractProces.create({ data: { contractId: contract.id, crmOpportunityId, stap: 'aanvraag', gegevens: { land } }, include: { deal: true, contract: true } })
+    await tx.procesGebeurtenis.create({ data: { procesId: proces.id, stap: 'aanvraag', soort: crmOpportunityId ? 'crm' : 'stap', rol: 'commercie', tekst: crmOpportunityId ? `Opportunity klaar voor contract in Dynamics 365; contractaanvraag ${tijdelijk} aangemaakt` : `Contractaanvraag ${tijdelijk} aangemaakt in het portaal`, door } })
     await naarStap(tx, proces, 'aanvraag', door)
     return proces
   })
@@ -286,16 +354,22 @@ export async function verstuurMeldingen(procesId, baseUrl) {
   const open = await prisma.procesGebeurtenis.findMany({ where: { procesId, soort: 'melding', verzondenOp: null, mailFout: null } })
   if (!open.length) return
   const p = await prisma.contractProces.findUnique({ where: { id: procesId }, include: { deal: true, contract: true } })
-  const adres = Object.fromEntries((await afdelingen()).map((a) => [a.code, a.email]))
+  const afd = Object.fromEntries((await afdelingen()).map((a) => [a.code, a]))
   for (const m of open) {
-    const aan = adres[m.rol]
+    const aan = afd[m.rol]?.email
+    const link = `${baseUrl}/proces/${procesId}`
+    const webhook = afd[m.rol]?.teamsWebhook
+    const t = webhook ? await stuurTeams(webhook, { titel: `${STAPPEN[m.stap]?.label ?? 'Contractproces'} — ${kop(p)}`, tekst: m.tekst.replace(/^[^:]+: /, ''), link }) : null
     const r = aan
       ? await stuurMail({
           aan,
           onderwerp: `[Contractenportaal] ${STAPPEN[m.stap]?.label ?? 'Contractproces'} — ${kop(p)}`,
-          tekst: `${m.tekst.replace(/^[^:]+: /, '')}\n\nAfdeling: ${rolLabel(m.rol)}\nOpenen: ${baseUrl}/proces/${procesId}\n\nDeze melding is verstuurd door het Contractenportaal. Taken staan op naam van de afdeling; pak hem op als afdeling.`,
+          tekst: `${m.tekst.replace(/^[^:]+: /, '')}\n\nAfdeling: ${rolLabel(m.rol)}\nOpenen: ${link}\n\nDeze melding is verstuurd door het Contractenportaal. Taken staan op naam van de afdeling; pak hem op als afdeling.`,
         })
       : { fout: `Geen e-mailadres ingesteld voor ${rolLabel(m.rol)}` }
-    await prisma.procesGebeurtenis.update({ where: { id: m.id }, data: r.ok ? { aan, verzondenOp: new Date() } : { aan: aan ?? null, mailFout: r.fout } })
+    await prisma.procesGebeurtenis.update({
+      where: { id: m.id },
+      data: { ...(r.ok ? { aan, verzondenOp: new Date() } : { aan: aan ?? null, mailFout: r.fout }), ...(t ? (t.ok ? { teamsOp: new Date() } : { teamsFout: t.fout }) : {}) },
+    })
   }
 }
