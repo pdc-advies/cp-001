@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { author } from '@/lib/authUser'
 import { contractFout, extraVelden } from '@/lib/server/contracts'
+import { aangemaakt, verwijderd } from '@/lib/server/contractHistory'
 
 export async function GET() {
   const contracts = await prisma.contract.findMany({
@@ -14,7 +16,8 @@ export async function POST(request) {
     const body = await request.json()
     const fout = await contractFout(body)
     if (fout) return NextResponse.json({ error: fout }, { status: fout.includes('bestaat al') ? 409 : 400 })
-    const contract = await prisma.contract.create({
+    const contract = await prisma.$transaction(async (tx) => {
+      const c = await tx.contract.create({
       data: {
         ...extraVelden(body),
         contractNumber: String(body.contractNumber).trim(),
@@ -45,6 +48,9 @@ export async function POST(request) {
         status: body.status || 'draft',
         notes: body.notes ?? null
       }
+      })
+      await tx.contractChange.create({ data: aangemaakt(c, 'formulier', author(request)) })
+      return c
     })
     return NextResponse.json(contract, { status: 201 })
   } catch (err) {
@@ -52,9 +58,14 @@ export async function POST(request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request) {
   try {
-    const { count } = await prisma.contract.deleteMany()
+    // Ook bij alles verwijderen blijft per contract vastgelegd wie het verwijderde
+    const alle = await prisma.contract.findMany({ select: { id: true, contractNumber: true } })
+    const [{ count }] = await prisma.$transaction([
+      prisma.contract.deleteMany({ where: { id: { in: alle.map((c) => c.id) } } }),
+      prisma.contractChange.createMany({ data: alle.map((c) => verwijderd(c, author(request))) }),
+    ])
     return NextResponse.json({ deleted: count })
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 })

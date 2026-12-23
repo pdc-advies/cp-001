@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo, useCallback, useRef } from 'react'
-import { Plus, Download, Pencil, Trash2, FileText, Upload, AlertTriangle, ChevronDown, ChevronRight, MapPin } from 'lucide-react'
+import { Plus, Download, Pencil, Trash2, FileText, Upload, AlertTriangle, ChevronDown, ChevronRight, MapPin, History } from 'lucide-react'
 import ContractModal from './ContractModal'
 import SmartSearch, { useUrlQuery } from './SmartSearch'
 import { searchRecords } from '@/lib/search'
@@ -246,6 +246,10 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-semibold text-gray-900">Contracten</h1>
+        <a href="/wijzigingen" className="ml-auto mr-3 inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-blue-700">
+          <History className="w-4 h-4" />
+          Wijzigingen
+        </a>
         <button
           onClick={openNew}
           className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"

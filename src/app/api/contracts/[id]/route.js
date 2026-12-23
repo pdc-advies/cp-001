@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { VERVOLG_OPTIES } from '@/lib/gebiedStatus'
+import { author } from '@/lib/authUser'
 import { contractFout, extraVelden } from '@/lib/server/contracts'
+import { verwijderd, wijzigMetHistorie } from '@/lib/server/contractHistory'
 
 export async function PUT(request, { params }) {
   try {
@@ -9,9 +11,7 @@ export async function PUT(request, { params }) {
     const body = await request.json()
     const fout = await contractFout(body, id)
     if (fout) return NextResponse.json({ error: fout }, { status: fout.includes('bestaat al') ? 409 : 400 })
-    const contract = await prisma.contract.update({
-      where: { id },
-      data: {
+    const contract = await wijzigMetHistorie(id, {
         ...extraVelden(body),
         contractNumber: String(body.contractNumber).trim(),
         customerName: body.customerName,
@@ -51,8 +51,7 @@ export async function PUT(request, { params }) {
         ovOpcentiemenProvincie: num(body.ovOpcentiemenProvincie),
         wozWaarde: num(body.wozWaarde),
         ozbTarief: num(body.ozbTarief),
-      }
-    })
+      }, { bron: 'formulier', user: author(request) })
     return NextResponse.json(contract)
   } catch (err) {
     if (err.code === 'P2025') {
@@ -108,7 +107,7 @@ export async function PATCH(request, { params }) {
         return NextResponse.json({ error: `${field} moet een getal zijn` }, { status: 400 })
       }
     }
-    const contract = await prisma.contract.update({ where: { id }, data })
+    const contract = await wijzigMetHistorie(id, data, { bron: 'kaart', user: author(request) })
     return NextResponse.json(contract)
   } catch (err) {
     if (err.code === 'P2025') {
@@ -121,7 +120,12 @@ export async function PATCH(request, { params }) {
 export async function DELETE(request, { params }) {
   try {
     const id = parseInt(params.id)
-    await prisma.contract.delete({ where: { id } })
+    const contract = await prisma.contract.findUnique({ where: { id }, select: { id: true, contractNumber: true } })
+    if (!contract) return NextResponse.json({ error: 'Contract niet gevonden' }, { status: 404 })
+    await prisma.$transaction([
+      prisma.contract.delete({ where: { id } }),
+      prisma.contractChange.create({ data: verwijderd(contract, author(request)) }),
+    ])
     return new Response(null, { status: 204 })
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 })

@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Save, Map as MapIcon, FileText } from 'lucide-react'
 import ContractNotes from './ContractNotes'
+import ContractHistory from './ContractHistory'
 import BtwCodeSelect from './BtwCodeSelect'
 import ContractCustomer from './ContractCustomer'
 import { VERVOLG_OPTIES, isVerlopen } from '@/lib/gebiedStatus'
@@ -507,6 +508,9 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
             </Field>
           )}
         </Section>
+
+        {/* Wijzigingshistorie per veld; ververst na een klantwijziging */}
+        <ContractHistory key={`h${notesVersion}`} contractId={contract.id} />
       </form>
 
       {demo && (
