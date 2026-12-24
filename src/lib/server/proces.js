@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { STAPPEN, ROLLEN, FACTUURPERIODES, ontbrekendeAanvraagVelden, ontbrekendeContractVelden } from '@/lib/proces/definitie'
+import { STAPPEN, ROLLEN, FACTUURPERIODES, EINDSTAPPEN, ontbrekendeAanvraagVelden, ontbrekendeContractVelden } from '@/lib/proces/definitie'
 import { stamVoor, volgendNummer } from '@/lib/contractNumbering'
 import { aangemaakt, verwijderd, verschillen } from '@/lib/server/contractHistory'
 import { isDemo } from '@/lib/demo'
@@ -13,7 +13,10 @@ export class ProcesFout extends Error {}
 const fout = (m) => { throw new ProcesFout(m) }
 
 // Bij de start van deze stappen krijgt de ontvangende afdeling een melding (Teams + e-mail)
-const MELDING_BIJ_START = { juridisch: ['legal'], ontbrekend: ['commercie'], beoordelen: ['commercie'], notaris: ['notaris'], debiteur: ['finance'] }
+const MELDING_BIJ_START = {
+  juridisch: ['legal'], ontbrekend: ['commercie'], beoordelen: ['commercie'], notaris: ['notaris'], debiteur: ['finance'],
+  vervolg_besluit: ['commercie'], vervolg_juridisch: ['legal'], vervolg_finance: ['finance'],
+}
 
 const rolLabel = (r) => ROLLEN[r]?.label ?? r
 // Melding aan een afdeling: e-mail naar de mailbox en, als ingesteld, een bericht in het Teams-kanaal
@@ -148,9 +151,12 @@ const ACTIES = {
   },
   notaris: {
     akte: async (tx, p, i, door) => {
-      const akte = { datum: tekst(i.datum, 'de datum van de akte'), nummer: tekst(i.nummer, 'het aktenummer') }
+      const link = String(i.link ?? '').trim() || null
+      if (link && !/^https:\/\/\S+$/.test(link)) fout('De link naar de akte moet een https-adres zijn')
+      const akte = { datum: tekst(i.datum, 'de datum van de akte'), nummer: tekst(i.nummer, 'het aktenummer'), link }
       await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, akte } } })
-      return naarStap(tx, p, 'debiteur', door, [{ stap: 'notaris', soort: 'stap', rol: 'notaris', tekst: `Getekende akte ${akte.nummer} van ${akte.datum} ontvangen en vastgelegd${p.dealId ? ' (SharePoint, simulatie)' : ''}`, door }])
+      const waar = i.sharepoint ? ' en opgeslagen in SharePoint' : link ? ' met link naar het archief' : p.dealId ? ' (SharePoint, simulatie)' : ''
+      return naarStap(tx, p, 'debiteur', door, [{ stap: 'notaris', soort: 'stap', rol: 'notaris', tekst: `Getekende akte ${akte.nummer} van ${akte.datum} ontvangen${waar}`, door }])
     },
   },
   debiteur: {
@@ -204,6 +210,105 @@ const ACTIES = {
   factuurinfo: {
     klaarzetten: (tx, p, i, door) => activeren(tx, p, door),
   },
+  // PROC-12: vervolg op een actief contract
+  vervolg_besluit: {
+    verlengen: async (tx, p, i, door) => {
+      const tot = datumVeld(i.einddatum, 'de nieuwe einddatum')
+      if (p.contract.endDate && tot <= p.contract.endDate) fout('De nieuwe einddatum moet na de huidige einddatum liggen')
+      const prijs = getal(i.prijsPerM2)
+      if (prijs != null && !(prijs > 0)) fout('De nieuwe prijs per m² moet groter zijn dan 0')
+      const besluit = { soort: 'verlengen', einddatum: isoDatum(tot), prijsPerM2: prijs, toelichting: String(i.toelichting ?? '').trim() || null }
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, besluit } } })
+      return naarStap(tx, p, 'vervolg_juridisch', door, [{ stap: 'vervolg_besluit', soort: 'beslissing', rol: 'commercie', tekst: `Besluit: verlengen tot ${besluit.einddatum}${prijs != null ? `, nieuwe prijs € ${prijs} per m²` : ''}${besluit.toelichting ? ` (${besluit.toelichting})` : ''}`, door }])
+    },
+    beeindigen: async (tx, p, i, door) => {
+      const per = datumVeld(i.einddatum, 'de datum van beëindiging')
+      if (per < p.contract.startDate) fout('De datum van beëindiging ligt voor de startdatum van het contract')
+      const besluit = { soort: 'beeindigen', einddatum: isoDatum(per), reden: tekst(i.reden, 'de reden van beëindiging') }
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, besluit } } })
+      return naarStap(tx, p, 'vervolg_juridisch', door, [{ stap: 'vervolg_besluit', soort: 'beslissing', rol: 'commercie', tekst: `Besluit: beëindigen per ${besluit.einddatum} (${besluit.reden})`, door }])
+    },
+  },
+  vervolg_juridisch: {
+    vastgelegd: async (tx, p, i, door) => {
+      const b = p.gegevens.besluit
+      const link = String(i.link ?? '').trim() || null
+      if (link && !/^https:\/\/\S+$/.test(link)) fout('De link naar het document moet een https-adres zijn')
+      const juridisch = { datum: tekst(i.datum, b.soort === 'verlengen' ? 'de datum van ondertekening' : 'de datum van de opzegging'), kenmerk: String(i.kenmerk ?? '').trim() || null, link }
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, juridisch } } })
+      return naarStap(tx, p, 'vervolg_finance', door, [{ stap: 'vervolg_juridisch', soort: 'stap', rol: 'legal', tekst: `${b.soort === 'verlengen' ? 'Verlenging getekend' : 'Beëindiging bevestigd aan de klant'} op ${juridisch.datum}${juridisch.kenmerk ? `, kenmerk ${juridisch.kenmerk}` : ''}`, door }])
+    },
+    terug: async (tx, p, i, door) => {
+      const t = tekst(i.toelichting, 'wat er moet veranderen')
+      return naarStap(tx, p, 'vervolg_besluit', door, [{ stap: 'vervolg_juridisch', soort: 'beslissing', rol: 'legal', tekst: `Terug naar Commercie: ${t}`, door }])
+    },
+  },
+  vervolg_finance: {
+    verwerken: (tx, p, i, door) => vervolgVerwerken(tx, p, door),
+  },
+}
+
+const datumVeld = (v, wat) => {
+  const d = v ? new Date(v) : null
+  if (!d || isNaN(d)) fout(`Vul ${wat} in`)
+  return d
+}
+const isoDatum = (d) => d.toISOString().slice(0, 10)
+
+// Finance verwerkt het besluit in het contract (einddatum, prijs, factuurperiode); alles in de wijzigingshistorie
+async function vervolgVerwerken(tx, p, door) {
+  const { contract: c, gegevens: g } = p
+  const b = g.besluit
+  const nieuw = new Date(b.einddatum)
+  const factuurEindeVolgt = !c.invoiceEndDate || (c.endDate && c.invoiceEndDate.getTime() === c.endDate.getTime())
+  const data = b.soort === 'verlengen'
+    ? { endDate: nieuw, ...(factuurEindeVolgt && c.invoiceEndDate ? { invoiceEndDate: nieuw } : {}), ...(b.prijsPerM2 != null ? { pricePerM2: b.prijsPerM2 } : {}) }
+    : { endDate: nieuw, invoiceEndDate: nieuw }
+  const na = await tx.contract.update({ where: { id: c.id }, data })
+  const rijen = verschillen(c, na, { bron: 'proces', user: door })
+  if (rijen.length) await tx.contractChange.createMany({ data: rijen })
+  const wat = b.soort === 'verlengen' ? `verlengd tot ${b.einddatum}` : `beëindigd per ${b.einddatum}; facturatie stopt op die datum`
+  await naarStap(tx, p, 'vervolg_afgerond', 'systeem', [{ stap: 'vervolg_finance', soort: 'stap', rol: 'finance', tekst: `Facturatie aangepast: contract ${c.contractNumber} ${wat}`, door }])
+  await tx.procesGebeurtenis.createMany({ data: [
+    { procesId: p.id, ...melding(p, 'vervolg_afgerond', 'commercie', `contract ${c.contractNumber} ${wat}`, 'systeem') },
+    { procesId: p.id, ...melding(p, 'vervolg_afgerond', 'legal', `contract ${c.contractNumber} ${wat}`, 'systeem') },
+  ] })
+  return tx.contractProces.findUnique({ where: { id: p.id } })
+}
+
+// Vervolgproces starten op een actief contract (PROC-12); er loopt per contract hooguit één proces tegelijk
+export async function startVervolg(contractId, door) {
+  return prisma.$transaction(async (tx) => {
+    const c = await tx.contract.findUnique({ where: { id: contractId } })
+    if (!c) fout('Contract niet gevonden')
+    if (c.status !== 'active') fout('Alleen een actief contract kan worden verlengd of beëindigd')
+    const lopend = await tx.contractProces.findFirst({ where: { contractId, stap: { notIn: EINDSTAPPEN } } })
+    if (lopend) fout('Voor dit contract loopt al een proces')
+    const p = await tx.contractProces.create({ data: { contractId, soort: 'vervolg', stap: 'vervolg_besluit', gegevens: {} }, include: { deal: true, contract: true } })
+    await tx.procesGebeurtenis.create({ data: { procesId: p.id, stap: 'vervolg_besluit', soort: 'stap', rol: 'commercie', tekst: `Vervolg gestart voor contract ${c.contractNumber}${c.endDate ? ` (loopt af op ${isoDatum(c.endDate)})` : ''}`, door } })
+    await naarStap(tx, p, 'vervolg_besluit', door)
+    return p
+  })
+}
+
+// DocuSign (PROC-10): envelop verstuurd, ondertekend of geweigerd; aangeroepen vanuit de DocuSign-koppeling
+export async function docusignUitkomst(procesId, { status, envelopeId }, door) {
+  return prisma.$transaction(async (tx) => {
+    const p = await tx.contractProces.findUnique({ where: { id: procesId }, include: { deal: true, contract: true } })
+    if (!p || p.gegevens?.docusign?.envelopeId !== envelopeId) fout('Onbekende envelop')
+    if (p.stap !== 'docusign') return p // al verwerkt of handmatig geregistreerd
+    const docusign = { ...p.gegevens.docusign, status, bijgewerkt: new Date().toISOString() }
+    if (status === 'completed') {
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, docusign, getekend: { klant: true, nsp: true } } } })
+      return naarStap(tx, p, 'debiteur', door, [{ stap: 'docusign', soort: 'systeem', rol: 'commercie', tekst: `DocuSign bevestigt: envelop getekend door klant en NSP`, door }])
+    }
+    if (['declined', 'voided'].includes(status)) {
+      await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, docusign } } })
+      return naarStap(tx, p, 'beoordelen', door, [{ stap: 'docusign', soort: 'systeem', rol: 'commercie', tekst: `DocuSign meldt: envelop ${status === 'declined' ? 'geweigerd door een ondertekenaar' : 'ingetrokken'}; terug naar beoordelen met de klant`, door }])
+    }
+    await tx.contractProces.update({ where: { id: p.id }, data: { gegevens: { ...p.gegevens, docusign } } })
+    return p
+  })
 }
 
 // Contractaanvraag in het portaal: het conceptcontract wordt actief met een definitief nummer en de

@@ -12,7 +12,7 @@ const MODUS = {
 }
 
 // Gedeelde mailbox per afdeling voor meldingen uit het contractproces (taken op afdeling, nooit op persoon)
-export default function AfdelingenClient({ afdelingen, mail, termijnen = [], termijnControle = false, dynamics = { ingesteld: false } }) {
+export default function AfdelingenClient({ afdelingen, mail, termijnen = [], termijnControle = false, dynamics = { ingesteld: false }, docusign = false, sharepoint = false }) {
   const [tt, setTt] = useState(termijnen)
   const [tStatus, setTStatus] = useState({})
   const zetT = (stap, k) => (e) => setTt(tt.map((t) => (t.stap === stap ? { ...t, [k]: e.target.value } : t)))
@@ -101,6 +101,21 @@ export default function AfdelingenClient({ afdelingen, mail, termijnen = [], ter
           <p className="mt-1 text-amber-800">Nog niet ingesteld. Nodig op de server: DYNAMICS_URL, DYNAMICS_TENANT_ID, DYNAMICS_CLIENT_ID en DYNAMICS_CLIENT_SECRET (app-registratie in Entra ID met toegang tot Dataverse), plus de veldkoppeling DYNAMICS_VELDEN.</p>
         )}
         {dynamics.velden && <p className="mt-2 text-xs text-gray-500">Veldkoppeling: {Object.entries(dynamics.velden).map(([k, v]) => `${k} ← ${v}`).join(' · ')}</p>}
+      </div>
+
+      <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-800">Koppeling DocuSign (ondertekenen)</h2>
+          {docusign
+            ? <p className="mt-1 text-emerald-700">Ingesteld. In de stap &ldquo;Ondertekenen via DocuSign&rdquo; verstuurt het portaal de envelop; DocuSign Connect meldt de ondertekening terug via <code className="text-xs">/api/docusign/connect</code>.</p>
+            : <p className="mt-1 text-amber-800">Nog niet ingesteld; de ondertekening wordt met de hand geregistreerd. Nodig: DOCUSIGN_BASE_URL, DOCUSIGN_AUTH_HOST, DOCUSIGN_ACCOUNT_ID, DOCUSIGN_INTEGRATION_KEY, DOCUSIGN_USER_ID, DOCUSIGN_PRIVATE_KEY en DOCUSIGN_TEMPLATE_ID, plus DocuSign Connect naar het portaal.</p>}
+        </div>
+        <div>
+          <h2 className="text-sm font-semibold text-gray-800">Archief SharePoint</h2>
+          {sharepoint
+            ? <p className="mt-1 text-emerald-700">Ingesteld. Getekende aktes en via DocuSign getekende contracten gaan naar de contractmap in de documentbibliotheek.</p>
+            : <p className="mt-1 text-amber-800">Nog niet ingesteld; bij de akte kan een link naar het archief worden opgegeven. Nodig: SHAREPOINT_TENANT_ID, SHAREPOINT_CLIENT_ID, SHAREPOINT_CLIENT_SECRET en SHAREPOINT_DRIVE_ID (app-registratie met schrijfrecht op de bibliotheek).</p>}
+        </div>
       </div>
     </div>
   )

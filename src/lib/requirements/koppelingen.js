@@ -29,6 +29,8 @@ export const SCHERMEN = {
   procesDekking: { label: 'Contractproces › Dekking requirements', href: '/proces?deel=dekking' },
   procesNieuw: { label: 'Contractproces › Nieuwe contractaanvraag', href: '/proces/nieuw' },
   afdelingen: { label: 'Contractproces › Afdelingen, meldingen en termijnen', href: '/afdelingen' },
+  procesVervolg: { label: 'Contractproces › Verlengen of beëindigen', href: '/proces?deel=vervolg' },
+  procesDoorlooptijd: { label: 'Contractproces › Doorlooptijd', href: '/proces?deel=doorlooptijd' },
 }
 
 export const KOPPELINGEN = {
@@ -123,15 +125,33 @@ export const KOPPELINGEN = {
     demo: 'Startdatum op het contract; die bepaalt vanaf wanneer gefactureerd wordt. Contracten › Wijzigingen toont nieuwe, gewijzigde en verwijderde contracten per periode.',
   },
   'CP-144': {
-    waar: ['lijst', 'contract'],
-    demo: 'Tegel "Lopen af binnen 6 maanden" op Contracten: klik erop en de lijst toont alleen die contracten.',
-    mist: 'Geen instelbare melding of e-mail vóór de einddatum.',
+    waar: ['lijst', 'contract', 'procesVervolg'],
+    demo: 'Tegel "Lopen af binnen 6 maanden" op Contracten: klik erop en de lijst toont alleen die contracten. Contractproces › Verlengen of beëindigen toont dezelfde contracten (3, 6 of 12 maanden) met een knop om het vervolg te starten.',
+    mist: 'Geen automatische melding of e-mail vóór de einddatum; het vervolg start je met de hand.',
+  },
+  'CP-97': {
+    status: 'deels',
+    waar: ['procesVervolg', 'contract'],
+    demo: "Contract › 'Verlengen of beëindigen starten' (of vanuit Contractproces › Verlengen of beëindigen). Commercie besluit, Legal legt de verlenging of opzegging vast, Finance past einddatum en prijs aan; alles staat in de wijzigingshistorie.",
+    mist: 'Alleen verlengen en beëindigen; hernieuwen, verbreken of ontbinden met eigen afspraken en de clausules zelf zijn nog niet gebouwd.',
+  },
+  'CP-117': {
+    status: 'deels',
+    waar: ['procesVervolg'],
+    demo: 'Bij beëindigen worden einddatum en laatste factuurdatum gelijkgezet, zodat de facturatie op die datum stopt.',
+    mist: 'Afspraken bij einde contract (opleveren, saneren, waarborg terug) worden niet per contract vastgelegd.',
+  },
+  'CP-222': {
+    status: 'deels',
+    waar: ['proces', 'afdelingen'],
+    demo: 'Notaristraject: de getekende akte (PDF) gaat naar de contractmap in SharePoint en de link staat bij het proces. Na ondertekening via DocuSign wordt het getekende contract daar ook opgeslagen.',
+    mist: 'Werkt pas als SharePoint is ingesteld; geen bewaartermijnen of archief van oudere contracten.',
   },
   'CP-NEW-CLM-05': {
     status: 'deels',
-    waar: ['procesNieuw', 'proces', 'procesMeldingen', 'afdelingen', 'notities'],
+    waar: ['procesNieuw', 'proces', 'procesMeldingen', 'afdelingen', 'procesDoorlooptijd', 'notities'],
     demo: "Contractproces › Nieuwe contractaanvraag: een conceptcontract met tijdelijk nummer (CA-…). Elke afdeling ziet haar taken in de werkvoorraad; verplichte gegevens worden gecontroleerd voor Legal; bij elke overdracht gaat een e-mail naar de mailbox van de afdeling; na Finance wordt het contract actief met een definitief nummer. Het contract en de contractenlijst tonen de stap en wie aan zet is.",
-    mist: 'Geen DocuSign- of notariskoppeling, geen rechten per afdeling. E-mail werkt pas als er een mailserver is ingesteld; Teams pas met een webhook per afdeling.',
+    mist: 'Geen rechten per afdeling. E-mail, Teams, DocuSign en SharePoint werken pas als ze zijn ingesteld.',
   },
   'CP-264': {
     status: 'deels',

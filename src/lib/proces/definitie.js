@@ -1,6 +1,6 @@
-// Contractproces van onderhandeling tot facturatie, naar het BPMN-schema "Proces contract".
-// Taken staan op naam van een afdeling of rol, nooit van een persoon. Termijnen T1–T7 zijn nog niet
-// vastgesteld; de dagen hieronder zijn aannames voor de simulatie.
+// Contractproces van onderhandeling tot facturatie, naar het BPMN-schema "Proces contract", plus het
+// vervolgproces verlengen of beëindigen. Taken staan op naam van een afdeling of rol, nooit van een persoon.
+// De dagen hieronder zijn aannames tot de termijnen zijn vastgesteld (Afdelingen, meldingen en termijnen).
 
 export const ROLLEN = {
   commercie: { label: 'Commercie', kleur: 'bg-amber-50 border-amber-200', kop: 'bg-amber-100 text-amber-900' },
@@ -82,7 +82,26 @@ export const STAPPEN = {
     requirements: ['CP-264', 'CP-NEW-CLM-02'],
   },
   afgerond: { label: 'Contract actief; nummer en link zichtbaar in CRM', rol: 'portaal', systeem: 'CRM', kolom: 12, baan: 'portaal', einde: true, requirements: [] },
+
+  // Vervolgproces op een actief contract (PROC-12): verlengen of beëindigen
+  vervolg_besluit: {
+    flow: 'vervolg', label: 'Besluiten: verlengen of beëindigen', rol: 'commercie', systeem: 'CLM', termijn: 'T8', dagen: 15, kolom: 1, baan: 'commercie',
+    requirements: ['CP-97', 'CP-117', 'CP-144'],
+  },
+  vervolg_juridisch: {
+    flow: 'vervolg', label: 'Verlenging of beëindiging juridisch vastleggen', rol: 'legal', systeem: 'CLM, SharePoint', termijn: 'T9', dagen: 10, kolom: 2, baan: 'legal', extern: 'Klant: tekenen of bevestigen',
+    requirements: ['CP-97', 'CP-117'],
+  },
+  vervolg_finance: {
+    flow: 'vervolg', label: 'Facturatie aanpassen (einddatum, prijs)', rol: 'finance', systeem: 'CLM → Unit4', termijn: 'T10', dagen: 5, kolom: 3, baan: 'finance',
+    requirements: ['CP-117', 'CP-152'],
+  },
+  vervolg_afgerond: { flow: 'vervolg', label: 'Contract verlengd of beëindigd', rol: 'portaal', systeem: 'CLM', kolom: 4, baan: 'portaal', einde: true, requirements: [] },
 }
+
+export const flowVan = (stap) => STAPPEN[stap]?.flow ?? 'nieuw'
+export const isEinde = (stap) => Boolean(STAPPEN[stap]?.einde)
+export const EINDSTAPPEN = Object.keys(STAPPEN).filter(isEinde)
 
 // Onderdelen van het proces die geen eigen stap zijn, maar wel eisen stellen
 export const PROCESEISEN = [
@@ -91,7 +110,7 @@ export const PROCESEISEN = [
   { label: 'Taken per afdeling of rol (werkvoorraad), nooit per persoon', requirements: ['CP-NEW-CLM-05'] },
   { label: 'Randvoorwaarde: juiste en volledige informatie in CRM', requirements: ['CP-NEW-CLM-04', 'CP-264'] },
   { label: 'Vastleggen wie wat wanneer deed (audit trail)', requirements: ['CP-268'] },
-  { label: 'Verlengen of beëindigen als vervolg op een actief contract', requirements: ['CP-97', 'CP-117', 'CP-144'] },
+  { label: 'Doorlooptijd per stap en afdeling (rapportage)', requirements: ['CP-NEW-CLM-05'] },
 ]
 
 // Openstaande vragen uit het schema ("Nog te bespreken")
@@ -117,10 +136,10 @@ export const BACKLOG = [
   { id: 'PROC-07', status: 'gebouwd', titel: 'Termijnen T1–T7 met herinnering en escalatie', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Termijnen en leidinggevenden zijn nog niet vastgesteld.', noot: 'Termijnen zijn instelbaar; tot ze zijn vastgesteld gelden de aannames.' },
   { id: 'PROC-08', status: 'gebouwd', titel: 'Meldingen in Teams', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Vraagt een Teams-koppeling; e-mail volstaat voor de MVP.', noot: 'Werkt zodra per afdeling een Teams-webhook is ingesteld.' },
   { id: 'PROC-09', status: 'gebouwd', titel: 'Debiteur aanvragen vanuit CRM naar Unit4', moscow: 'Should', iteratie: 'Iteratie 2', waarom: 'Governance relaties en debiteuren is nog in onderzoek.', noot: 'Tegen de Unit4-simulatie; zonder koppeling legt Finance het nummer vast.' },
-  { id: 'PROC-10', titel: 'DocuSign-koppeling: ondertekening bevestigt het contract', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Licentie en koppeling nodig; tot dan handmatig registreren.' },
-  { id: 'PROC-11', titel: 'Notaristraject met akte in SharePoint', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Afhankelijk van de afspraak welke contracten via de notaris gaan.' },
-  { id: 'PROC-12', titel: 'Vervolgproces verlengen of beëindigen', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Bouwt voort op dezelfde processtappen.' },
-  { id: 'PROC-13', titel: 'Rapportage doorlooptijd per stap en afdeling', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Zinvol zodra er echte procesdata is.' },
+  { id: 'PROC-10', status: 'gebouwd', titel: 'DocuSign-koppeling: ondertekening bevestigt het contract', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Licentie en koppeling nodig; tot dan handmatig registreren.', noot: 'Gebouwd, nog niet aangesloten: wacht op een DocuSign-account, integratiesleutel en sjabloon.' },
+  { id: 'PROC-11', status: 'gebouwd', titel: 'Notaristraject met akte in SharePoint', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Afhankelijk van de afspraak welke contracten via de notaris gaan.', noot: 'Gebouwd; het bestand gaat naar SharePoint zodra dat is ingesteld, anders een link naar het archief.' },
+  { id: 'PROC-12', status: 'gebouwd', titel: 'Vervolgproces verlengen of beëindigen', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Bouwt voort op dezelfde processtappen.', noot: 'Verlengen en beëindigen; het vervolg start je met de hand.' },
+  { id: 'PROC-13', status: 'gebouwd', titel: 'Rapportage doorlooptijd per stap en afdeling', moscow: 'Could', iteratie: 'Iteratie 3', waarom: 'Zinvol zodra er echte procesdata is.', noot: 'Werkdagen per stap en afdeling, uit het logboek.' },
 ]
 
 export const FACTUURPERIODES = ['Maand', 'Kwartaal', 'Jaar']

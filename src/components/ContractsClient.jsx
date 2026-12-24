@@ -561,7 +561,7 @@ export default function ContractsClient({ initialContracts, initialCustomers = [
                         )}
                         {contract.proces && STAPPEN[contract.proces.stap] && (
                           <a href={`/proces/${contract.proces.id}`} className="mt-1 block text-xs text-blue-700 hover:underline" title={STAPPEN[contract.proces.stap].label}>
-                            In proces · {ROLLEN[STAPPEN[contract.proces.stap].rol].label}
+                            {contract.proces.soort === 'vervolg' ? 'Vervolg' : 'In proces'} · {ROLLEN[STAPPEN[contract.proces.stap].rol].label}
                           </a>
                         )}
                       </td>

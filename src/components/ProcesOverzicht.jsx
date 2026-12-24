@@ -9,9 +9,11 @@ import { STATUS_LABELS } from '@/lib/requirements'
 import { BACKLOG, NOG_TE_BESPREKEN, PROCESEISEN, ROLLEN, STAPPEN, isTaak } from '@/lib/proces/definitie'
 
 const DELEN = [
-  ['werk', 'Werkvoorraad per afdeling'],
+  ['werk', 'Werkvoorraad'],
   ['meldingen', 'Meldingen'],
   ['alle', 'Alle processen'],
+  ['vervolg', 'Verlengen of beëindigen'],
+  ['doorlooptijd', 'Doorlooptijd'],
   ['schema', 'Processchema'],
   ['dekking', 'Dekking requirements'],
   ['backlog', 'Backlog en MVP'],
@@ -25,7 +27,7 @@ function Badge({ status }) {
   return <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] ring-1 ring-inset whitespace-nowrap ${s.className}`}>{s.label}</span>
 }
 
-export default function ProcesOverzicht({ processen, meldingen, requirements, demo = false }) {
+export default function ProcesOverzicht({ processen, meldingen, requirements, demo = false, aflopend = [], doorlooptijd = { stappen: [], totalen: [] }, termijnen = [] }) {
   const [deel, setDeel] = useState('werk')
   const [rol, setRol] = useState('all')
   const router = useRouter()
@@ -69,7 +71,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
       <div className="flex items-start gap-4">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Contractproces</h1>
-          <p className="text-sm text-gray-500">Van onderhandeling tot facturatie, volgens het BPMN-schema. Taken staan op naam van een afdeling of rol, nooit van een persoon.</p>
+          <p className="text-sm text-gray-500">Van onderhandeling tot facturatie, en daarna verlengen of beëindigen, volgens het BPMN-schema. Taken staan op naam van een afdeling of rol, nooit van een persoon.</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Link href="/afdelingen" className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Settings className="w-4 h-4" /> Afdelingen en meldingen</Link>
@@ -105,7 +107,7 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
                   {taken.length === 0 && <p className="text-xs text-gray-400">Geen openstaande taken</p>}
                   {taken.map((p) => (
                     <Link key={p.id} href={`/proces/${p.id}`} className={`block rounded-lg border bg-white p-3 hover:border-blue-300 ${p.termijn?.teLaat ? 'border-red-300' : 'border-gray-200'}`}>
-                      <p className="text-xs text-gray-500">{p.kop.nummer} · {p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}{p.kop.dyn && ' · Dynamics 365'}</p>
+                      <p className="text-xs text-gray-500">{p.kop.nummer} · {p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}{p.kop.dyn && ' · Dynamics 365'}{p.soort === 'vervolg' && ' · vervolg'}</p>
                       <p className="text-sm font-medium text-gray-800">{STAPPEN[p.stap].label}</p>
                       <p className="mt-1 flex items-center gap-2 text-[11px] text-gray-500">
                         {p.termijn && <span className={p.termijn.teLaat ? 'font-semibold text-red-700' : ''}>{p.termijn.code} · {p.termijn.teLaat ? `${Math.abs(p.termijn.rest)} wd te laat` : `uiterlijk ${new Date(p.termijn.deadline).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit' })}`}</span>}
@@ -158,11 +160,12 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
       {deel === 'alle' && (
         <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2">Deal</th><th className="px-4 py-2">Onderwerp</th><th className="px-4 py-2">Stap</th><th className="px-4 py-2">Afdeling</th><th className="px-4 py-2">Gestart</th><th className="px-4 py-2">Contract</th></tr></thead>
+            <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2">Nummer</th><th className="px-4 py-2">Soort</th><th className="px-4 py-2">Onderwerp</th><th className="px-4 py-2">Stap</th><th className="px-4 py-2">Afdeling</th><th className="px-4 py-2">Gestart</th><th className="px-4 py-2">Contract</th></tr></thead>
             <tbody className="divide-y divide-gray-100">
               {processen.map((p) => (
                 <tr key={p.id}>
                   <td className="px-4 py-2"><Link href={`/proces/${p.id}`} className="text-blue-700 hover:underline">{p.kop.nummer}</Link><span className="block text-xs text-gray-500">{p.kop.klant}{p.kop.bron === 'crm' && ' · CRM-simulatie'}</span></td>
+                  <td className="px-4 py-2 text-xs text-gray-600">{p.soort === 'vervolg' ? 'Verlengen of beëindigen' : 'Contractaanvraag'}</td>
                   <td className="px-4 py-2">{p.kop.onderwerp}</td>
                   <td className="px-4 py-2">{STAPPEN[p.stap]?.label}</td>
                   <td className="px-4 py-2">{ROLLEN[STAPPEN[p.stap]?.rol]?.label}</td>
@@ -170,13 +173,23 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
                   <td className="px-4 py-2">{p.kop.contractNummer ? <Link href={`/contracts/${p.kop.contractId}`} className="text-blue-700 hover:underline">{p.kop.contractNummer}</Link> : '—'}</td>
                 </tr>
               ))}
-              {processen.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Nog geen processen. Start een <Link href="/proces/nieuw" className="text-blue-700 underline">nieuwe contractaanvraag</Link>{demo && <> of een deal in <Link href="/crm" className="text-blue-700 underline">CRM (simulatie)</Link></>}.</td></tr>}
+              {processen.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">Nog geen processen. Start een <Link href="/proces/nieuw" className="text-blue-700 underline">nieuwe contractaanvraag</Link>{demo && <> of een deal in <Link href="/crm" className="text-blue-700 underline">CRM (simulatie)</Link></>}.</td></tr>}
             </tbody>
           </table>
         </div>
       )}
 
-      {deel === 'schema' && <ProcesDiagram />}
+      {deel === 'schema' && (
+        <div className="space-y-4">
+          <ProcesDiagram />
+          <h3 className="text-sm font-semibold text-gray-800">Vervolg op een actief contract: verlengen of beëindigen</h3>
+          <ProcesDiagram flow="vervolg" />
+        </div>
+      )}
+
+      {deel === 'vervolg' && <Vervolg aflopend={aflopend} />}
+
+      {deel === 'doorlooptijd' && <Doorlooptijd data={doorlooptijd} termijnen={termijnen} />}
 
       {deel === 'dekking' && (
         <div className="space-y-5">
@@ -248,6 +261,138 @@ export default function ProcesOverzicht({ processen, meldingen, requirements, de
           <p className="mt-3 text-xs text-gray-500">In de simulatie zijn hiervoor aannames gebruikt: termijnen in werkdagen per stap, de rol "Notaristraject (nog te bepalen)", en Finance als afdeling die de debiteur controleert of aanvraagt.</p>
         </div>
       )}
+    </div>
+  )
+}
+
+const dag = (s) => new Date(s).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' })
+
+// PROC-12: actieve contracten die binnen 12 maanden aflopen; vervolg starten of het lopende proces openen
+function Vervolg({ aflopend }) {
+  const [maanden, setMaanden] = useState(6)
+  const [bezig, setBezig] = useState(null)
+  const [fout, setFout] = useState(null)
+  const grens = new Date()
+  grens.setMonth(grens.getMonth() + maanden)
+  const lijst = aflopend.filter((c) => new Date(c.eind) <= grens)
+  const start = async (id) => {
+    setBezig(id)
+    setFout(null)
+    const res = await fetch('/api/proces/vervolg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contractId: id }) })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) { setBezig(null); return setFout(d.error || 'Starten mislukt') }
+    window.location.href = `/proces/${d.id}`
+  }
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white">
+      <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 text-sm">
+        <span className="text-gray-600">Actieve contracten die aflopen binnen</span>
+        <select value={maanden} onChange={(e) => setMaanden(Number(e.target.value))} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+          {[3, 6, 12].map((m) => <option key={m} value={m}>{m} maanden</option>)}
+        </select>
+        <span className="text-xs text-gray-500">{lijst.length} contract(en). Een vervolg start je per contract; Commercie besluit, Legal legt vast, Finance past de facturatie aan.</span>
+      </div>
+      {fout && <p className="mx-4 mt-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{fout}</p>}
+      <table className="w-full text-sm">
+        <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2">Contract</th><th className="px-4 py-2">Klant</th><th className="px-4 py-2">Loopt af</th><th className="px-4 py-2"></th></tr></thead>
+        <tbody className="divide-y divide-gray-100">
+          {lijst.map((c) => {
+            const verlopen = new Date(c.eind) < new Date()
+            return (
+              <tr key={c.id}>
+                <td className="px-4 py-2"><Link href={`/contracts/${c.id}`} className="text-blue-700 hover:underline">{c.nummer}</Link></td>
+                <td className="px-4 py-2">{c.klant}</td>
+                <td className={`px-4 py-2 ${verlopen ? 'font-medium text-red-700' : ''}`}>{dag(c.eind)}{verlopen && ' (verlopen)'}</td>
+                <td className="px-4 py-2 text-right">
+                  {c.proces
+                    ? <Link href={`/proces/${c.proces.id}`} className="text-xs text-blue-700 hover:underline">{c.proces.soort === 'vervolg' ? 'Vervolg loopt' : 'Proces loopt'} · {ROLLEN[STAPPEN[c.proces.stap]?.rol]?.label}</Link>
+                    : <button onClick={() => start(c.id)} disabled={bezig === c.id} className="rounded-md border border-gray-300 px-3 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-60">Vervolg starten</button>}
+                </td>
+              </tr>
+            )
+          })}
+          {lijst.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">Geen actieve contracten die in deze periode aflopen</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const gem = (xs) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null)
+const mediaan = (xs) => {
+  if (!xs.length) return null
+  const y = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(y.length / 2)
+  return y.length % 2 ? y[m] : (y[m - 1] + y[m]) / 2
+}
+const getal = (x) => (x == null ? '—' : String(x).replace('.', ','))
+
+// PROC-13: doorlooptijd per stap, per afdeling en per proces, in werkdagen
+function Doorlooptijd({ data, termijnen }) {
+  const [periode, setPeriode] = useState('365')
+  const [soort, setSoort] = useState('alle')
+  const vanaf = periode === 'alle' ? 0 : Date.now() - Number(periode) * 864e5
+  const pas = (x) => new Date(x.start).getTime() >= vanaf && (soort === 'alle' || x.soort === soort)
+  const st = data.stappen.filter(pas)
+  const tot = data.totalen.filter(pas)
+  const termijn = Object.fromEntries(termijnen.map((t) => [t.stap, t]))
+  const perStap = Object.entries(STAPPEN).filter(([k]) => isTaak(k)).map(([k, s]) => {
+    const rij = st.filter((x) => x.stap === k)
+    const klaar = rij.filter((x) => !x.lopend).map((x) => x.werkdagen)
+    return { k, s, n: klaar.length, gem: gem(klaar), med: mediaan(klaar), max: klaar.length ? Math.max(...klaar) : null, laat: rij.filter((x) => x.teLaat).length, lopend: rij.filter((x) => x.lopend).length, termijn: termijn[k] }
+  }).filter((x) => x.n || x.lopend)
+  const perRol = ['commercie', 'legal', 'notaris', 'finance'].map((r) => {
+    const rij = st.filter((x) => x.rol === r && !x.lopend)
+    return { r, n: rij.length, gem: gem(rij.map((x) => x.werkdagen)), laat: st.filter((x) => x.rol === r && x.teLaat).length }
+  })
+  const klaar = tot.filter((x) => x.afgerond).map((x) => x.werkdagen)
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-gray-600">Gestart in</span>
+        <select value={periode} onChange={(e) => setPeriode(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+          <option value="30">de laatste 30 dagen</option><option value="90">de laatste 90 dagen</option><option value="365">het laatste jaar</option><option value="alle">alle periodes</option>
+        </select>
+        <select value={soort} onChange={(e) => setSoort(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+          <option value="alle">alle processen</option><option value="nieuw">contractaanvragen</option><option value="vervolg">verlengen of beëindigen</option>
+        </select>
+        <span className="text-xs text-gray-500">In werkdagen, uit het logboek van elk proces. Een stap telt van de start tot de volgende stap; terugsturen telt als nieuwe doorgang.</span>
+      </div>
+      <div className="grid grid-cols-4 gap-3">
+        {[['Afgeronde processen', klaar.length], ['Gemiddelde doorlooptijd', klaar.length ? `${getal(gem(klaar))} wd` : '—'], ['Mediaan', klaar.length ? `${getal(mediaan(klaar))} wd` : '—'], ['Lopende processen', tot.filter((x) => !x.afgerond).length]].map(([l, w]) => (
+          <div key={l} className="rounded-xl border border-gray-200 bg-white px-4 py-3"><p className="text-xs text-gray-500">{l}</p><p className="text-xl font-semibold text-gray-900">{w}</p></div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-4 py-2">Stap</th><th className="px-4 py-2">Afdeling</th><th className="px-4 py-2 text-right">Doorgangen</th><th className="px-4 py-2 text-right">Gemiddeld</th><th className="px-4 py-2 text-right">Mediaan</th><th className="px-4 py-2 text-right">Langste</th><th className="px-4 py-2 text-right">Termijn</th><th className="px-4 py-2 text-right">Over termijn</th><th className="px-4 py-2 text-right">Loopt nu</th></tr></thead>
+          <tbody className="divide-y divide-gray-100">
+            {perStap.map((x) => (
+              <tr key={x.k}>
+                <td className="px-4 py-2">{x.s.label}</td>
+                <td className="px-4 py-2 text-gray-600">{ROLLEN[x.s.rol].label}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{x.n}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{getal(x.gem)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{getal(x.med)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{getal(x.max)}</td>
+                <td className="px-4 py-2 text-right tabular-nums text-gray-500">{x.termijn ? `${x.termijn.code} · ${x.termijn.werkdagen}` : '—'}</td>
+                <td className={`px-4 py-2 text-right tabular-nums ${x.laat ? 'font-medium text-red-700' : ''}`}>{x.laat}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{x.lopend}</td>
+              </tr>
+            ))}
+            {perStap.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">Nog geen procesdata in deze periode</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid grid-cols-4 gap-3">
+        {perRol.map((x) => (
+          <div key={x.r} className={`rounded-xl border px-4 py-3 ${ROLLEN[x.r].kleur}`}>
+            <p className="text-xs font-semibold text-gray-700">{ROLLEN[x.r].label}</p>
+            <p className="text-sm text-gray-800">{x.n} afgeronde taken · gemiddeld {getal(x.gem)} wd</p>
+            <p className={`text-xs ${x.laat ? 'text-red-700' : 'text-gray-500'}`}>{x.laat} over termijn</p>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

@@ -6,13 +6,15 @@ import { ROLLEN } from '@/lib/proces/definitie'
 import { geldigeTeamsUrl } from '@/lib/server/teams'
 import { termijnen } from '@/lib/server/termijnen'
 import { dynamicsIngesteld } from '@/lib/server/dynamics'
+import { docusignIngesteld } from '@/lib/server/docusign'
+import { sharepointIngesteld } from '@/lib/server/sharepoint'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   return NextResponse.json({
     afdelingen: await afdelingen(), mail: mailModus(), termijnen: Object.values(await termijnen()),
-    termijnControle: process.env.TERMIJN_CONTROLE === '1', dynamics: dynamicsIngesteld(),
+    termijnControle: process.env.TERMIJN_CONTROLE === '1', dynamics: dynamicsIngesteld(), docusign: docusignIngesteld(), sharepoint: sharepointIngesteld(),
   })
 }
 

@@ -16,7 +16,7 @@ import opcentiemen from '@/lib/opcentiemen.json'
 import { resterend } from '@/lib/looptijd'
 import { VELD_LABELS } from '@/lib/contractVelden'
 import { LAATSTE_KEY } from '@/lib/weergave'
-import { ROLLEN, STAPPEN, ontbrekendeContractVelden } from '@/lib/proces/definitie'
+import { ROLLEN, STAPPEN, isEinde, ontbrekendeContractVelden } from '@/lib/proces/definitie'
 
 // Velden waarmee de facturatie rekent; zolang die niet zijn opgeslagen, toont de facturatie nog de oude waarden
 const FACTUURVELDEN = ['btwCode', 'm2', 'pricePerM2', 'fixedPrice', 'contractValue', 'invoiceFrequency', 'startDate', 'endDate', 'invoiceStartDate', 'invoiceEndDate', 'indexatie', 'basePricePerM2', 'baseIndexYear', 'indexSeries', 'grootboekNieuw', 'invoiceRef', 'contractType', 'status', 'onHold', 'kadastraalInkomen', 'wozWaarde', 'ozbTarief']
@@ -292,18 +292,21 @@ export default function ContractEditForm({ contract, customers, btwCodes = [], i
       </div>
 
       {/* Contractaanvraag in het contractproces: welke stap, welke afdeling aan zet, wat nog ontbreekt */}
-      {proces && proces.stap !== 'afgerond' && STAPPEN[proces.stap] && (() => {
+      {proces && !isEinde(proces.stap) && STAPPEN[proces.stap] && (() => {
         const mist = ['aanvraag', 'ontbrekend'].includes(proces.stap) ? ontbrekendeContractVelden(contract) : []
         return (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            <span><strong>Contractaanvraag</strong> · stap: {STAPPEN[proces.stap].label} · aan zet: <strong>{ROLLEN[STAPPEN[proces.stap].rol].label}</strong></span>
+            <span><strong>{proces.soort === 'vervolg' ? 'Verlengen of beëindigen' : 'Contractaanvraag'}</strong> · stap: {STAPPEN[proces.stap].label} · aan zet: <strong>{ROLLEN[STAPPEN[proces.stap].rol].label}</strong></span>
             {mist.length > 0 && <span className="text-amber-800">Nog nodig voor Legal: {mist.join(', ')}</span>}
             <Link href={`/proces/${proces.id}`} className="ml-auto rounded-md bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700">Naar de taak</Link>
           </div>
         )
       })()}
-      {proces && proces.stap === 'afgerond' && (
-        <p className="mb-4 text-xs text-gray-500">Dit contract is via het contractproces tot stand gekomen. <Link href={`/proces/${proces.id}`} className="text-blue-700 underline">Logboek bekijken</Link></p>
+      {(!proces || isEinde(proces.stap)) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-xs text-gray-500">
+          {proces && <span>{proces.soort === 'vervolg' ? 'Het laatste vervolg (verlengen of beëindigen) is afgerond.' : 'Dit contract is via het contractproces tot stand gekomen.'} <Link href={`/proces/${proces.id}`} className="text-blue-700 underline">Logboek bekijken</Link></span>}
+          {contract.status === 'active' && <VervolgStarten contractId={contract.id} />}
+        </div>
       )}
 
       {verlaten && (
@@ -659,5 +662,25 @@ function IndexatieClausule({ form, setForm, indexen, formatCurrency }) {
         </p>
       )}
     </div>
+  )
+}
+
+// Vervolgproces starten vanaf het contract (PROC-12): Commercie besluit, Legal legt vast, Finance verwerkt
+function VervolgStarten({ contractId }) {
+  const [bezig, setBezig] = useState(false)
+  const [fout, setFout] = useState(null)
+  const start = async () => {
+    setBezig(true)
+    setFout(null)
+    const res = await fetch('/api/proces/vervolg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contractId }) })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) { setBezig(false); return setFout(d.error || 'Starten mislukt') }
+    window.location.href = `/proces/${d.id}`
+  }
+  return (
+    <span className="ml-auto inline-flex items-center gap-2">
+      {fout && <span className="text-red-600">{fout}</span>}
+      <button type="button" onClick={start} disabled={bezig} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-gray-700 hover:bg-gray-50 disabled:opacity-60">Verlengen of beëindigen starten</button>
+    </span>
   )
 }
