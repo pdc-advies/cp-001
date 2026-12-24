@@ -1,17 +1,19 @@
 import { Check, Clock, Mail } from 'lucide-react'
-import { BANEN, ROLLEN, STAPPEN } from '@/lib/proces/definitie'
+import { BANEN, ROLLEN, STAPPEN, isEinde } from '@/lib/proces/definitie'
 
-const MELDING = new Set(['juridisch', 'ontbrekend', 'beoordelen', 'notaris', 'debiteur', 'crmlink'])
-const KOLOMMEN = Math.max(...Object.values(STAPPEN).map((s) => s.kolom))
+const MELDING = new Set(['juridisch', 'ontbrekend', 'beoordelen', 'notaris', 'debiteur', 'crmlink', 'vervolg_besluit', 'vervolg_juridisch', 'vervolg_finance', 'vervolg_afgerond'])
 
 // Swimlane-weergave van het BPMN-schema: banen per afdeling, stappen op volgorde van links naar rechts.
 // huidig: stap waar het proces nu staat; bezocht: stappen die al doorlopen zijn
-export default function ProcesDiagram({ huidig = null, bezocht = [], handtekening = null, zonderCrm = false }) {
+// flow: 'nieuw' (contractaanvraag) of 'vervolg' (verlengen of beëindigen)
+export default function ProcesDiagram({ huidig = null, bezocht = [], handtekening = null, zonderCrm = false, flow = 'nieuw' }) {
+  const stappen = Object.entries(STAPPEN).filter(([, s]) => (s.flow ?? 'nieuw') === flow)
+  const KOLOMMEN = Math.max(...stappen.map(([, s]) => s.kolom))
   const gezien = new Set(bezocht)
-  const klaar = huidig === 'afgerond'
+  const klaar = isEinde(huidig)
   const toestand = (key) => {
     if (key === huidig && !klaar) return 'nu'
-    if (gezien.has(key) || (klaar && key === 'afgerond')) return 'klaar'
+    if (gezien.has(key) || (klaar && key === huidig)) return 'klaar'
     // Na de keuze voor de soort ondertekening valt de andere route af
     if (handtekening && (key === 'docusign' || key === 'notaris') && key !== handtekening) return 'vervalt'
     // Contractaanvraag in het portaal: de CRM-stappen doen (nog) niet mee
@@ -28,7 +30,7 @@ export default function ProcesDiagram({ huidig = null, bezocht = [], handtekenin
   return (
     <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
       <div
-        className="grid min-w-[1180px]"
+        className={`grid ${flow === 'vervolg' ? 'min-w-[640px]' : 'min-w-[1180px]'}`}
         style={{ gridTemplateColumns: `124px repeat(${KOLOMMEN}, minmax(88px, 1fr))`, gridTemplateRows: `repeat(${BANEN.length}, minmax(116px, auto))` }}
       >
         {BANEN.map((baan, r) => (
@@ -39,7 +41,7 @@ export default function ProcesDiagram({ huidig = null, bezocht = [], handtekenin
             <div className={`${ROLLEN[baan].kleur} border-b`} style={{ gridRow: r + 1, gridColumn: `2 / ${KOLOMMEN + 2}` }} />
           </div>
         ))}
-        {Object.entries(STAPPEN).map(([key, s]) => {
+        {stappen.map(([key, s]) => {
           const t = toestand(key)
           return (
             <div key={key} className="relative z-10 p-1 flex items-center min-w-0" style={{ gridRow: BANEN.indexOf(s.baan) + 1, gridColumn: s.kolom + 1 }}>
@@ -63,9 +65,9 @@ export default function ProcesDiagram({ huidig = null, bezocht = [], handtekenin
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border-2 border-blue-500" /> Huidige stap</span>
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-emerald-300 bg-emerald-50" /> Doorlopen</span>
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-dashed border-gray-300" /> Vervalt (andere route gekozen)</span>
-        <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3 text-orange-600" /> Termijn T1–T7 (nog vast te stellen)</span>
+        <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3 text-orange-600" /> Termijn {flow === 'vervolg' ? 'T8–T10' : 'T1–T7'}</span>
         <span className="inline-flex items-center gap-1"><Mail className="w-3 h-3 text-orange-500" /> Melding via Teams en e-mail</span>
-        <span>Stappen staan van links naar rechts op volgorde; terugsturen (aanvullen, aanpassen) gaat terug naar Legal.</span>
+        <span>{flow === 'vervolg' ? 'Legal kan terugsturen naar Commercie als het besluit moet veranderen.' : 'Stappen staan van links naar rechts op volgorde; terugsturen (aanvullen, aanpassen) gaat terug naar Legal.'}</span>
       </div>
     </div>
   )

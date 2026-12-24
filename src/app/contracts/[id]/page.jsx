@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { EINDSTAPPEN } from '@/lib/proces/definitie'
 import { notFound } from 'next/navigation'
 import ContractEditForm from '@/components/ContractEditForm'
 import { isDemo } from '@/lib/demo'
@@ -24,8 +25,9 @@ export default async function ContractEditPage({ params, searchParams }) {
   } catch {}
 
   if (!contract) notFound()
-  // Contractproces bij dit contract: een aanvraag uit het portaal, of een CRM-deal (simulatie) die dit contract opleverde
-  const proces = await prisma.contractProces.findFirst({ where: { OR: [{ contractId: contract.id }, { deal: { contractId: contract.id } }] }, select: { id: true, stap: true } }).catch(() => null)
+  // Processen bij dit contract: de aanvraag (portaal of CRM-deal) en eventuele vervolgprocessen; het lopende gaat voor
+  const alle = await prisma.contractProces.findMany({ where: { OR: [{ contractId: contract.id }, { deal: { contractId: contract.id } }] }, select: { id: true, stap: true, soort: true }, orderBy: { id: 'desc' } }).catch(() => [])
+  const proces = alle.find((p) => !EINDSTAPPEN.includes(p.stap)) ?? alle.find((p) => p.soort === 'nieuw') ?? null
 
   const serialized = {
     ...contract,

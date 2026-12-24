@@ -7,11 +7,16 @@ export const ENDPOINTS = {
   debiteurStatus: '/api/interface/unit4/debiteur-status',
   dynamicsOpportunity: '/api/data/v9.2/opportunities',
   dynamicsWebhook: '/api/crm/dynamics/webhook',
+  docusignEnvelop: '/restapi/v2.1/accounts/{account}/envelopes',
+  docusignConnect: '/api/docusign/connect',
+  sharepointUpload: '/v1.0/drives/{drive}/root:/{pad}:/content',
 }
 
 export const RICHTING = {
   naarUnit4: 'Contractenportaal → Unit4', naarCp001: 'Unit4 → Contractenportaal',
   naarCrm: 'Contractenportaal → Dynamics 365', vanCrm: 'Dynamics 365 → Contractenportaal',
+  naarDocusign: 'Contractenportaal → DocuSign', vanDocusign: 'DocuSign → Contractenportaal',
+  naarSharepoint: 'Contractenportaal → SharePoint',
 }
 
 export const logMessage = (data) => prisma.interfaceMessage.create({ data })
